@@ -1072,3 +1072,14 @@ checks still pass, and the per-request cost does not increase without approval.
   is closed: no public invoker, preview logging off, anonymous health returns
   403. No paid calls. The same private evidence directory holds the deployment
   provenance, recovery receipt, checkpoint hash and live readiness responses.
+- 2026-11-08: User requested a stop to this project's scheduled Actions.
+  Disabled workflow `368205770` (`gcp-collector.yml`) through GitHub settings.
+  This stops scheduled collection, readiness monitoring and indexing.
+  Cancelled waiting staging deploy run
+  [40425376322](https://github.com/Efeblk/event_recommender/actions/runs/40425376322).
+  No run is in progress. Old collector run
+  [37655513726](https://github.com/Efeblk/event_recommender/actions/runs/37655513726)
+  still reports queued with no jobs. GitHub rejected normal cancellation as
+  completed and force cancellation as not queued (HTTP 409). Kept its evidence.
+  Restored account email settings for Watching, Participating and Actions
+  after the user clarified the scope. CI and manual deploy workflows stay active.
