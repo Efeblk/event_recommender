@@ -456,3 +456,49 @@ void test('validateHardFixture accepts web/fixtures/hard-v1.json when present', 
   assert.equal(parsed.name, 'hard-v1');
   assert.ok(parsed.cases.length > 0);
 });
+
+void test('PlanEvalTransport reserves the configured amount and paces calls by the configured interval', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'biplan-plan-eval-reserve-'));
+  try {
+    const ledgerPath = join(dir, 'ledger.jsonl');
+    const waits: number[] = [];
+    let clock = 1_000;
+    const transport = new PlanEvalTransport({
+      cacheDir: join(dir, 'cache'),
+      ledgerPath,
+      live: true,
+      reserveUsd: 0.004,
+      intervalMs: 6_000,
+      budget: {
+        scope: 'test',
+        jevCapUsd: 0.01,
+        approvedBy: 'user',
+        approvedAt: '2026-12-01T00:00:00.000Z',
+      },
+      now: () => clock,
+      wait: async (ms) => {
+        waits.push(ms);
+        clock += ms;
+      },
+      network: async () => new Response('{}', { status: 200 }),
+    });
+    const url = 'https://example.test/model';
+    await transport.fetcher(url, { method: 'POST', body: 'a' });
+    clock += 1_000;
+    await transport.fetcher(url, { method: 'POST', body: 'b' });
+    assert.deepEqual(waits, [5_000]);
+    const reserved = (await readFile(ledgerPath, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => (JSON.parse(line) as { reservedUsd: number }).reservedUsd);
+    assert.deepEqual(reserved, [0.004, 0.004]);
+    // A third reservation would pass the 0.01 cap: no call is sent.
+    await assert.rejects(
+      transport.fetcher(url, { method: 'POST', body: 'c' }),
+      /budget cap exceeded/,
+    );
+    assert.equal(transport.paidCalls, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

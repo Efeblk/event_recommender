@@ -339,6 +339,25 @@ checks still pass, and the per-request cost does not increase without approval.
 
 ## Status log
 
+- 2026-12-01: Gemini slot reader experiment (idea from the course fork). One
+  `gemini-3.5-flash-lite` call fills reader v3's candidate questions through a
+  closed JSON schema; `composeReader` still builds the plan. Same fixtures,
+  same scoring. Reader v3 (offline replay of the 2026-10-26 cache on current
+  `master`): hard 50/60, golden 36/40, 11 extra hard atoms, about 43k input
+  tokens per request, about $0.0018 per request (Jev: $0.042/M input, output
+  free). Gemini, first prompt: hard 41/60, golden 32/40. Gemini with two
+  general rules ("bu akşam" also sets evening time; a side alone is a place):
+  hard 43/60, golden 37/40, 19 extra hard atoms, about 7k input and 640 output
+  tokens per request, about $0.0037 per request ($0.30/M input, $2.50/M
+  output). Decision: keep reader v3; Gemini is less accurate on the hard set
+  and costs about twice as much. Parse latency was not measured cleanly (the
+  runner paces calls). The free-tier per-minute limit stopped the first run
+  at 2 s pacing (HTTP 429, not billed); later runs used 6 s. Spend: 200 billed
+  calls, about $0.74 of the approved $1. `plan-eval` now records tokens per
+  request and accepts `--reserve-usd`, `--interval-ms` and `--ledger`. Code:
+  branch `archive/gemini-slot-reader`. Evidence: `gs://biplan-stg-efeblk-
+  biplan-staging-data/evals/plan-eval/2026-12-01-gemini-slots/`.
+
 - 2026-12-01: Evidence fixes from the course fork (`Efeblk/event-recommender`
   PRs 10, 32 and 34). English district negation ("not in Kadıköy") no longer
   becomes the district filter in the rules path. Child and family companions

@@ -43,6 +43,10 @@ export interface PlanEvalRow {
   actual: ActualOutcome | null;
   score: CaseScore;
   error?: string;
+  /** Provider tokens for this request (thinking counts as output). */
+  usage?: { input_tokens: number; output_tokens: number };
+  /** Wall time of the parse; a cache replay is not a latency measurement. */
+  elapsedMs?: number;
 }
 
 export interface PlanEvalOutput {
@@ -54,6 +58,7 @@ export interface PlanEvalOutput {
   mode: 'live' | 'offline';
   rows: PlanEvalRow[];
   summary: PlanEvalSummary & { errors: number };
+  usage: { input_tokens: number; output_tokens: number; requests: number };
 }
 
 export function workPath(
@@ -106,6 +111,10 @@ export interface TransportOptions {
   ledgerPath?: string;
   live?: boolean;
   budget?: PlanEvalBudget;
+  /** Budget reserved for each live call before it is sent. */
+  reserveUsd?: number;
+  /** Minimum gap between live calls; provider rate limits differ. */
+  intervalMs?: number;
   network?: typeof fetch;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
@@ -220,7 +229,8 @@ export class PlanEvalTransport {
       (sum, entry) => sum + entry.reservedUsd,
       0,
     );
-    if (totalReserved + LIVE_RESERVATION_USD > budget.jevCapUsd + 1e-9) {
+    const reserveUsd = this.options.reserveUsd ?? LIVE_RESERVATION_USD;
+    if (totalReserved + reserveUsd > budget.jevCapUsd + 1e-9) {
       this.halted = true;
       this.lastCallError = 'budget cap exceeded';
       throw new Error(this.lastCallError);
@@ -233,7 +243,7 @@ export class PlanEvalTransport {
     if (this.lastLiveCallAt > 0) {
       const waitMs = Math.max(
         0,
-        this.lastLiveCallAt + LIVE_INTERVAL_MS - nowFn(),
+        this.lastLiveCallAt + (this.options.intervalMs ?? LIVE_INTERVAL_MS) - nowFn(),
       );
       if (waitMs > 0) await waitFn(waitMs);
     }
@@ -243,7 +253,7 @@ export class PlanEvalTransport {
       await ledgerHandle.write(
         `${JSON.stringify({
           key,
-          reservedUsd: LIVE_RESERVATION_USD,
+          reservedUsd: reserveUsd,
           at: new Date().toISOString(),
         })}\n`,
       );
@@ -345,12 +355,17 @@ export async function evaluateFixtureCase(
 
   options.transport.clearCallError();
   let actual: ActualOutcome;
+  let usage: PlanEvalRow['usage'];
+  const started = Date.now();
+  let elapsedMs: number | undefined;
   try {
     const result = await interpretSpanInput(input, {
       config: options.config,
       fetcher: options.transport.fetcher,
       reader: options.reader ?? 'fields',
     });
+    elapsedMs = Date.now() - started;
+    usage = result.debug.usage;
     if (result.status === 'accepted') {
       try {
         validatePlanState({
@@ -386,6 +401,8 @@ export async function evaluateFixtureCase(
     id: item.id,
     actual,
     score: scoreCase(item, actual, options.referenceDate),
+    ...(usage ? { usage } : {}),
+    ...(elapsedMs !== undefined ? { elapsedMs } : {}),
   };
 }
 
@@ -398,6 +415,8 @@ export async function runPlanEval(options: {
   reader?: InputReader;
   live?: boolean;
   budget?: PlanEvalBudget;
+  reserveUsd?: number;
+  intervalMs?: number;
   onlyIds?: string[];
   config?: JevConfig;
   network?: typeof fetch;
@@ -440,6 +459,8 @@ export async function runPlanEval(options: {
     ledgerPath: options.ledgerPath,
     live,
     budget: options.budget,
+    reserveUsd: options.reserveUsd,
+    intervalMs: options.intervalMs,
     network: options.network,
     now: options.now,
     wait: options.wait,
@@ -482,6 +503,14 @@ export async function runPlanEval(options: {
     mode: live ? 'live' : 'offline',
     rows,
     summary,
+    usage: rows.reduce(
+      (sum, row) => ({
+        input_tokens: sum.input_tokens + (row.usage?.input_tokens ?? 0),
+        output_tokens: sum.output_tokens + (row.usage?.output_tokens ?? 0),
+        requests: sum.requests + (row.usage ? 1 : 0),
+      }),
+      { input_tokens: 0, output_tokens: 0, requests: 0 },
+    ),
   };
 
   if (options.outputPath) {
@@ -506,11 +535,22 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       reader: { type: 'string', default: 'fields' },
       live: { type: 'boolean', default: false },
       budget: { type: 'string' },
+      'reserve-usd': { type: 'string' },
+      'interval-ms': { type: 'string' },
+      ledger: { type: 'string', default: 'work/plan-eval/budget-ledger.jsonl' },
       only: { type: 'string' },
     },
   });
 
   const reader = inputReaderFrom({ INPUT_READER: values.reader });
+  const reserveUsd =
+    values['reserve-usd'] === undefined ? undefined : Number(values['reserve-usd']);
+  if (reserveUsd !== undefined && !(Number.isFinite(reserveUsd) && reserveUsd > 0))
+    throw new Error('--reserve-usd must be a positive number.');
+  const intervalMs =
+    values['interval-ms'] === undefined ? undefined : Number(values['interval-ms']);
+  if (intervalMs !== undefined && !(Number.isInteger(intervalMs) && intervalMs >= 0))
+    throw new Error('--interval-ms must be a whole number of milliseconds.');
   const rawFixture = await readFile(resolve(root, values.fixture!), 'utf8');
   const parsed = JSON.parse(rawFixture);
   const fixture = validateHardFixture('catalog' in parsed ? fromGoldenFixture(parsed) : parsed);
@@ -521,7 +561,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     values.output ??
       `work/plan-eval/run-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
   );
-  const ledgerPath = workPath('work/plan-eval/budget-ledger.jsonl');
+  const ledgerPath = workPath(values.ledger!);
   const budget = values.budget
     ? (JSON.parse(
         await readFile(workPath(values.budget), 'utf8'),
@@ -543,10 +583,12 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     reader,
     live: values.live,
     budget,
+    reserveUsd,
+    intervalMs,
     onlyIds,
   });
 
-  console.log(JSON.stringify(output.summary));
+  console.log(JSON.stringify({ ...output.summary, usage: output.usage }));
   process.exitCode = output.rows.some((row) => Boolean(row.error)) ? 1 : 0;
 }
 
