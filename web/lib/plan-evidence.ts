@@ -127,8 +127,19 @@ const labelEvidence = (...texts: Array<string | undefined>) =>
 function childAudience(event: EventRecord) {
   const labels = event.labels;
   if (!labels) {
-    const check = checkPredicateEvidence(event, 'audience', 'family_friendly');
-    return result(check.status === 'supported' ? 'supported' : 'unknown', check.evidence);
+    // Without labels, child or family-friendly text supports a child. Text that
+    // excludes children ("adults only", "18+") contradicts.
+    const checks = [
+      checkPredicateEvidence(event, 'audience', 'children'),
+      checkPredicateEvidence(event, 'audience', 'family_friendly'),
+    ];
+    const supported = checks.find((check) => check.status === 'supported');
+    const contradicted = checks.find((check) => check.status === 'contradicted');
+    // Conflicting source text decides nothing.
+    if (supported && contradicted)
+      return result('unknown', [...supported.evidence, ...contradicted.evidence]);
+    if (supported) return result('supported', supported.evidence);
+    return result(contradicted ? 'contradicted' : 'unknown', contradicted?.evidence ?? []);
   }
   const evidence = labelEvidence(labels.evidence.audience, labels.evidence.age);
   if (labels.audience === 'adult_only' || (labels.minAge !== null && labels.minAge >= 13))
@@ -145,6 +156,10 @@ function childAudience(event: EventRecord) {
 
 function ageResult(event: EventRecord, years: number) {
   const labels = event.labels;
+  // A show made for children does not fit a teenager or an adult, even when
+  // its stated minimum age is low.
+  if (years >= 13 && labels?.audience === 'children')
+    return result('contradicted', labelEvidence(labels.evidence.audience));
   if (labels && (labels.minAge !== null || labels.maxAge !== null))
     return result(
       (labels.minAge ?? 0) <= years && years <= (labels.maxAge ?? 120) ? 'supported' : 'contradicted',

@@ -105,6 +105,8 @@ void test('age admission uses explicit source rules and preserves unknown/confli
     ['Yaş sınırı: 6+. Yaş sınırı: 18+', 'unknown'], ['Not suitable for all ages.', 'unknown'], ['Her yaş için uygundur ifadesi geçerli değil.', 'unknown'],
     ['6+ çocuklara uygun değildir.', 'unknown'], ['Yaş sınırı: 6+ değildir.', 'unknown'], ['Sanatçı 4-8 yaş arası çocuklarla bir okula gitti.', 'unknown'], ['Her music fascinates all ages.', 'unknown'],
     ['Sanatçı 6 yaşında piyano öğrenmeye başladı.', 'unknown'], ['Çocuklar için eğlenceli gösteri', 'unknown'], ['', 'unknown'],
+    ['4 yaş ve üzeri.', 'supported'], ['Kurallar: 4 yaş üstü.', 'supported'], ['Bir oyun. 8 yaş ve üzeri', 'contradicted'],
+    ['65 yaş ve üzeri seyircilere indirim uygulanır.', 'unknown'],
   ];
   for (const [description, status] of cases) assert.equal(checkAgeEvidence({ ...events[0], description }, 6).status, status, description);
 });

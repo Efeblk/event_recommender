@@ -857,6 +857,22 @@ await test('district locatives switch cleanly and negative-only districts clarif
   );
   assert.equal(negativeOnly.issue, 'constraint_ambiguous');
   assert.deepEqual(negativeOnly.filters, previous);
+  // English negation comes before the place and never becomes its filter.
+  for (const request of [
+    'concert not in Kadikoy',
+    'theatre anywhere but Kadıköy',
+    'stand-up except Kadikoy',
+  ])
+    assert.equal(
+      interpretConstraints(request, emptyFilters, now).issue,
+      'constraint_ambiguous',
+      request,
+    );
+  assert.equal(
+    interpretConstraints('jazz in Besiktas, not in Kadikoy', emptyFilters, now)
+      .filters.district,
+    'Besiktas',
+  );
   assert.deepEqual(
     interpretConstraints('Anywhere in Istanbul', previous, now).filters,
     emptyFilters,

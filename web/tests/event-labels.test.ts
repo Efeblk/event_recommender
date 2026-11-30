@@ -262,3 +262,25 @@ await test('invalid answers are stored as unknown labels and not paid for again'
   await labelEventBatch(f.config, { tokenCap: 1_000_000, maxCalls: 10 }, f.lease, deps);
   assert.equal(calls, 1);
 });
+
+await test('child companions without labels use stated audience text', () => {
+  const children = plan(atom({ kind: 'companion', value: 'children' }));
+  const family = plan(atom({ kind: 'companion', value: 'family' }));
+  const status = (description: string, p: Plan) => evaluatePlan(event('a', { description }), p).status;
+  assert.equal(status('Çocuklar için müzikli bir oyun.', children), 'supported');
+  assert.equal(status('Ailece izlenebilecek bir gösteri.', children), 'supported');
+  assert.equal(status('Ailece izlenebilecek bir gösteri.', family), 'supported');
+  assert.equal(status('Yetişkinlere özel bir gösteri.', children), 'contradicted');
+  assert.equal(status('Yetişkinlere özel bir gösteri.', family), 'contradicted');
+  assert.equal(status('Bir caz konseri.', children), 'unknown');
+  // Child text and adult-only text in one source decide nothing.
+  assert.equal(status('Çocuklar için değil. Ailece izlenebilecek bir gösteri.', children), 'unknown');
+});
+
+await test('teenage and adult attendees do not get labelled children shows', () => {
+  const age = (years: number) => plan(atom({ kind: 'age', years }));
+  const kidsShow = event('a', { labels: labels({ audience: 'children', minAge: 3, maxAge: null, evidence: { audience: 'Çocuk Tiyatrosu' } }) });
+  assert.equal(evaluatePlan(kidsShow, age(6)).status, 'supported');
+  assert.equal(evaluatePlan(kidsShow, age(15)).status, 'contradicted');
+  assert.equal(evaluatePlan(kidsShow, age(30)).status, 'contradicted');
+});

@@ -339,6 +339,18 @@ checks still pass, and the per-request cost does not increase without approval.
 
 ## Status log
 
+- 2026-12-01: Evidence fixes from the course fork (`Efeblk/event-recommender`
+  PRs 10, 32 and 34). English district negation ("not in Kadıköy") no longer
+  becomes the district filter in the rules path. Child and family companions
+  without labels use child or family-friendly text, and adult-only text now
+  contradicts. Conflicting text stays unknown. An attendee of 13 or older
+  does not get an event labeled for children. A standalone "N yaş ve üzeri."
+  sentence is an age rule; a discount sentence is not. Local checks: 904 web
+  tests, typecheck and lint. The offline golden replay could not score:
+  40 of 40 parser cache misses, because reader v3 needs the paid cache refill
+  (see Later). No paid calls. Failed replay kept in
+  `web/work/phase-one/pr-course-fixes-offline.json` (local, ignored).
+
 - 2026-11-04: R5 code: `web/lib/query-embedding.ts` caches query vectors in
   the process (1,000 entries, 7 days) and allows at most 3 Voyage query calls
   in each 60 s. A search waits at most 2.5 s for a slot. Otherwise it uses
