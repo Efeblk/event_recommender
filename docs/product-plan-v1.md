@@ -339,6 +339,30 @@ checks still pass, and the per-request cost does not increase without approval.
 
 ## Status log
 
+- 2026-12-01: Gemini course pipeline experiment (follow-up to the slot reader
+  test below, which ran Gemini inside reader v3's pipeline). This test used the
+  course fork's own Gemini design: one `gemini-3.5-flash-lite` call with the
+  course `search_events` function schema and agent rules. Gemini writes final
+  values (ISO dates, HH:MM times, canonical places); code only checks them and
+  builds the plan (the course `slotsToPlan`). A text reply (a question or a
+  refusal) counts as a decline. Function calling ran in `VALIDATED` mode.
+  Run 1 (course code as written): hard 11/60, golden 14/40. Most misses were
+  `budget_basis_required` questions (26) and moods turned into category,
+  topic and exclusion lists. Run 2 (general fixes: `timeOfDay` slot, canonical
+  topic keys, `prefer*` slots for wishes, per-ticket default basis, stricter
+  filter rules, numeric-string coercion): hard 25/60, 52 extra hard atoms;
+  golden 26/39 (`tr20` gave HTTP 503 twice, not billed, and was left out;
+  reader v3 also fails `tr20`). Reader v3 on the same sets: hard 50/60, 8
+  extra hard atoms; golden 36/39. Cost: about 4.7k input and 60-90 output
+  tokens, about $0.0016 per request, against about $0.0018 for reader v3.
+  Remaining Gemini errors are reading errors: mood words become filters,
+  ruled-out lists grow, "yarın" becomes today, "civarı" becomes a hard
+  budget. Decision: keep reader v3. Spend: 204 billed calls, $0.27 of the
+  approved $0.45 (about $1.01 on Gemini today). Code: branch
+  `archive/gemini-course-pipeline` (`plan-eval --reader gemini-course`).
+  Evidence: `gs://biplan-stg-efeblk-biplan-staging-data/evals/plan-eval/
+  2026-12-01-gemini-course-pipeline/`.
+
 - 2026-12-01: Gemini slot reader experiment (idea from the course fork). One
   `gemini-3.5-flash-lite` call fills reader v3's candidate questions through a
   closed JSON schema; `composeReader` still builds the plan. Same fixtures,
