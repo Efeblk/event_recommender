@@ -17,6 +17,12 @@ import {
   type KindCounts,
   type PlanEvalSummary,
 } from '../evals/plan-eval.ts';
+import {
+  callGeminiCourse,
+  geminiCourseConfigFrom,
+  slotsToPlan,
+  type GeminiCourseConfig,
+} from '../lib/gemini-course-reader.ts';
 import { inputReaderFrom, type InputReader } from '../lib/interpreter-config.ts';
 import { jevConfigFrom, type JevConfig } from '../lib/jev.ts';
 import { validateSearchPlan } from '../lib/plan-evidence.ts';
@@ -47,14 +53,21 @@ export interface PlanEvalRow {
   usage?: { input_tokens: number; output_tokens: number };
   /** Wall time of the parse; a cache replay is not a latency measurement. */
   elapsedMs?: number;
+  /** gemini-course: the text reply (a question or a refusal) instead of a search. */
+  reply?: string;
+  /** gemini-course: number of search_events calls in the response. */
+  calls?: number;
 }
+
+/** `gemini-course` is an evaluation-only reader: the course fork's Gemini pipeline. */
+export type EvalReader = InputReader | 'gemini-course';
 
 export interface PlanEvalOutput {
   schemaVersion: 1;
   fixtureSha256: string;
   referenceTime: string;
   model: string;
-  reader: InputReader;
+  reader: EvalReader;
   mode: 'live' | 'offline';
   rows: PlanEvalRow[];
   summary: PlanEvalSummary & { errors: number };
@@ -341,10 +354,13 @@ export async function evaluateFixtureCase(
     timezone: 'Europe/Istanbul';
     config: JevConfig;
     transport: PlanEvalTransport;
-    reader?: InputReader;
+    reader?: EvalReader;
     live?: boolean;
+    referenceTime?: string;
+    geminiConfig?: GeminiCourseConfig | null;
   },
 ): Promise<PlanEvalRow> {
+  if (options.reader === 'gemini-course') return evaluateCourseCase(item, options);
   const input: ParserInput = {
     utterance: item.message,
     language: 'tr',
@@ -406,13 +422,73 @@ export async function evaluateFixtureCase(
   };
 }
 
+/**
+ * One request through the course pipeline. A function call becomes a plan
+ * through `slotsToPlan`; a text reply (a question or a refusal) and a
+ * `needs_input` result count as a decline, with the reason kept.
+ */
+async function evaluateCourseCase(
+  item: HardCase,
+  options: {
+    referenceDate: string;
+    transport: PlanEvalTransport;
+    live?: boolean;
+    referenceTime?: string;
+    geminiConfig?: GeminiCourseConfig | null;
+  },
+): Promise<PlanEvalRow> {
+  const now = new Date(options.referenceTime ?? `${options.referenceDate}T09:00:00Z`);
+  options.transport.clearCallError();
+  const started = Date.now();
+  try {
+    const outcome = await callGeminiCourse(item.message, now, {
+      config: options.geminiConfig ?? null,
+      fetcher: options.transport.fetcher,
+      timeoutMs: 30_000,
+    });
+    const elapsedMs = Date.now() - started;
+    let actual: ActualOutcome;
+    const extra: Partial<PlanEvalRow> = {};
+    if (outcome.kind === 'reply') {
+      actual = { outcome: 'decline', reason: 'reply' };
+      extra.reply = outcome.text;
+    } else {
+      extra.calls = outcome.calls;
+      const converted = slotsToPlan(outcome.slots, now);
+      if (converted.status === 'accepted') {
+        try {
+          validatePlanState({ version: 2, revision: 0, plan: converted.plan, requests: [item.message] });
+          actual = { outcome: 'search', plan: converted.plan };
+        } catch {
+          actual = { outcome: 'decline', reason: 'needs_input:invalid_plan_state' };
+        }
+      } else {
+        actual = { outcome: 'decline', reason: `needs_input:${converted.reason}` };
+      }
+    }
+    return {
+      id: item.id,
+      actual,
+      score: scoreCase(item, actual, options.referenceDate),
+      usage: outcome.usage,
+      elapsedMs,
+      ...extra,
+    };
+  } catch (error) {
+    const reason =
+      options.transport.lastCallError ??
+      (error instanceof Error ? error.message : 'provider error');
+    return { id: item.id, actual: null, score: errorScoreForCase(item), error: reason };
+  }
+}
+
 export async function runPlanEval(options: {
   fixture: HardFixture;
   fixtureSha256: string;
   cacheDir: string;
   outputPath?: string;
   ledgerPath?: string;
-  reader?: InputReader;
+  reader?: EvalReader;
   live?: boolean;
   budget?: PlanEvalBudget;
   reserveUsd?: number;
@@ -436,7 +512,16 @@ export async function runPlanEval(options: {
           apiKey: 'offline-replay',
           model: process.env.TYPESAFE_MODEL ?? 'jev-1.13.0',
         });
-  if (!config) {
+  const geminiConfig =
+    reader === 'gemini-course'
+      ? geminiCourseConfigFrom({
+          GEMINI_API_KEY: live ? process.env.GEMINI_API_KEY : 'offline-replay',
+          GEMINI_READER_MODEL: process.env.GEMINI_READER_MODEL,
+        })
+      : null;
+  if (reader === 'gemini-course' && !geminiConfig)
+    throw new Error('GEMINI_API_KEY is required for live Gemini plan evaluation.');
+  if (!config && reader !== 'gemini-course') {
     throw new Error('TYPESAFE_API_KEY is required for live plan evaluation.');
   }
   if (live) {
@@ -474,10 +559,12 @@ export async function runPlanEval(options: {
     const row = await evaluateFixtureCase(item, {
       referenceDate,
       timezone: options.fixture.timezone,
-      config,
+      config: config ?? { apiKey: '', model: 'jev-unused' },
       transport,
       reader,
       live,
+      referenceTime: options.fixture.referenceTime,
+      geminiConfig,
     });
     rows.push(row);
     if (live && transport.halted) break;
@@ -498,7 +585,7 @@ export async function runPlanEval(options: {
     schemaVersion: 1,
     fixtureSha256: options.fixtureSha256,
     referenceTime: options.fixture.referenceTime,
-    model: config.model,
+    model: geminiConfig?.model ?? config!.model,
     reader,
     mode: live ? 'live' : 'offline',
     rows,
@@ -542,7 +629,10 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     },
   });
 
-  const reader = inputReaderFrom({ INPUT_READER: values.reader });
+  const reader: EvalReader =
+    values.reader === 'gemini-course'
+      ? 'gemini-course'
+      : inputReaderFrom({ INPUT_READER: values.reader });
   const reserveUsd =
     values['reserve-usd'] === undefined ? undefined : Number(values['reserve-usd']);
   if (reserveUsd !== undefined && !(Number.isFinite(reserveUsd) && reserveUsd > 0))
