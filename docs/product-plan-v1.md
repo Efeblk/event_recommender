@@ -1172,3 +1172,24 @@ checks still pass, and the per-request cost does not increase without approval.
   is closed: no public invoker, preview logging off, anonymous health returns
   403. No paid calls. The same private evidence directory holds the deployment
   provenance, recovery receipt, checkpoint hash and live readiness responses.
+- 2026-12-01: [PR 103](https://github.com/Efeblk/event_recommender/pull/103)
+  merged as `047f986` (`INPUT_READER=gemini-slots` primary with Jev `v3`
+  fallback: 48/60 hard, 34/38 golden, ~$0.0010/search).
+  [PR 104](https://github.com/Efeblk/event_recommender/pull/104) merged as
+  `d9d79fa` (local frozen-catalog mode `CATALOG_BACKEND=local`, compact Gemini
+  ranker with `RANK_PROVIDER=auto`, upgraded BM25 + `searchKeywords` offline
+  Recall@16 0.576 to 0.658, `needsRerank` gating, 30-min plan cache; average
+  cost on 10 golden queries fell 38% from $0.00255 to $0.00157/search with 0
+  `not_relevant` cards).
+- 2026-12-02: Added Tier-0 coverage-verified deterministic pre-parser
+  (`web/lib/fast-preparser.ts`) in `web/lib/span-interpreter.ts` on branch
+  `t3/fast-preparser-and-local-reranker`. On the 100 fixture cases, it claimed
+  14/40 `golden-v1` queries (35%) with 14/14 (100.0%) exact plan match in
+  16.5 ms (`$0.0000`, `<1 ms` per search) and 0/60 false positives on `hard-v1`.
+  Benchmarked `onnx-community/bge-reranker-v2-m3-ONNX` (`q8`) locally on 8 hard
+  golden queries (`tr13`, `tr17`, `tr19`, `tr20`, `tr23`, `en08`, `en10`,
+  `en11`): p50 880 ms, p95 942 ms, cold load 9.25 s, peak 1,572 MB RSS,
+  `$0.0000` API cost. Kept out of production because it lacks policy and
+  rejection filtering (surfaced kids shows on adult dance and musical queries
+  and a networking event on a partner date query) and exceeds a 1 GB container
+  memory budget. No paid calls in this branch.

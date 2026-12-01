@@ -1,4 +1,5 @@
 import { withDeadline } from './deadline.ts';
+import { tryFastPreparse } from './fast-preparser.ts';
 import {
   interpretGeminiSlots,
   type GeminiSlotConfig,
@@ -71,10 +72,16 @@ export async function interpretSpanInput(
     fetcher?: typeof fetch;
     timeoutMs?: number;
     reader?: InputReader;
+    /** Tier-0 deterministic fast path for unambiguous simple queries (default true for gemini-slots). */
+    fastPreparse?: boolean;
   },
 ): Promise<ParseResult> {
   let fellBackToV3 = false;
   if (options.reader === 'gemini-slots') {
+    if (options.fastPreparse !== false) {
+      const fast = tryFastPreparse(input);
+      if (fast) return fast;
+    }
     if (options.geminiConfig?.apiKey.trim()) {
       try {
         return await interpretGeminiSlots(input, {
