@@ -288,6 +288,8 @@ function jevV3TheatreResponse(input: Parameters<typeof buildReaderRequest>[0]) {
       answers[id] = { type: 'choice', choice: 'events', confidence: 1, probabilities: { events: 1 } };
     } else if (id === 'category_theatre') {
       answers[id] = { type: 'choice', choice: 'want', confidence: 1, probabilities: { want: 1 } };
+    } else if (id.startsWith('number_role_')) {
+      answers[id] = { type: 'choice', choice: 'other', confidence: 1, probabilities: { other: 1 } };
     } else {
       const first = Object.keys(q.criteria)[0];
       answers[id] = { type: 'choice', choice: first, confidence: 1, probabilities: { [first]: 1 } };
@@ -313,7 +315,7 @@ function requestUrl(input: Parameters<typeof fetch>[0]): string {
 
 void test('interpretSpanInput uses Gemini primary and falls back to Jev v3 on Gemini 503', async () => {
   const input = {
-    utterance: 'İstanbulda tiyatro',
+    utterance: 'İstanbulda sakin bir tiyatro',
     language: 'tr' as const,
     referenceDate: '2026-10-26',
     timezone: 'Europe/Istanbul' as const,
@@ -395,6 +397,7 @@ void test('recommendRequest runs end-to-end with gemini-slots primary and falls 
       spanInterpret: (input, opts) =>
         interpretSpanInput(input, {
           ...opts,
+          fastPreparse: false,
           fetcher: async (url) => {
             if (requestUrl(url).includes('generativelanguage.googleapis.com')) {
               return new Response('overloaded', { status: 503 });
