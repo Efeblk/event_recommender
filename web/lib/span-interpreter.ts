@@ -1,4 +1,9 @@
 import { withDeadline } from './deadline.ts';
+import {
+  interpretGeminiSlots,
+  type GeminiSlotConfig,
+} from './gemini-slot-filler.ts';
+import type { InputReader } from './interpreter-config.ts';
 import type { JevConfig } from './jev.ts';
 import type { ParserInput } from '../parser/contract.ts';
 import { buildFieldRequest, composeFields } from '../parser/fields.ts';
@@ -62,12 +67,31 @@ export async function interpretSpanInput(
   input: ParserInput,
   options: {
     config: JevConfig | null;
+    geminiConfig?: GeminiSlotConfig | null;
     fetcher?: typeof fetch;
     timeoutMs?: number;
-    reader?: 'fields' | 'v3';
+    reader?: InputReader;
   },
 ): Promise<ParseResult> {
-  const useV3 = options.reader === 'v3';
+  let fellBackToV3 = false;
+  if (options.reader === 'gemini-slots') {
+    if (options.geminiConfig?.apiKey.trim()) {
+      try {
+        return await interpretGeminiSlots(input, {
+          config: options.geminiConfig,
+          fetcher: options.fetcher,
+          timeoutMs: options.timeoutMs,
+        });
+      } catch {
+        if (!options.config?.apiKey.trim()) throw new Error(UNAVAILABLE);
+        fellBackToV3 = true;
+      }
+    } else {
+      if (!options.config?.apiKey.trim()) throw new Error(UNAVAILABLE);
+      fellBackToV3 = true;
+    }
+  }
+  const useV3 = options.reader === 'v3' || fellBackToV3;
   const built = useV3 ? buildReaderRequest(input) : buildFieldRequest(input);
   try {
     const config = options.config;
@@ -111,6 +135,9 @@ export async function interpretSpanInput(
       result.reason === 'invalid or incomplete provider judgments'
     )
       throw new Error(UNAVAILABLE);
+    if (fellBackToV3) {
+      result.debug.answers.reader = 'v3-fallback';
+    }
     return result;
   } catch {
     throw new Error(UNAVAILABLE);

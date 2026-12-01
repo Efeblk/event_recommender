@@ -43,16 +43,22 @@ The API reads only `message`. It ignores legacy history, state, filters,
 clarification text and excluded IDs. The server selects the parser protocol.
 Every request starts a new plan. The page sends only the current message.
 
-- `web/parser/reader-v3.ts` and `web/lib/span-interpreter.ts` interpret Turkish
-  and English requests (`span-v2` plan protocol, `INPUT_READER=v3` by default;
-  `fields` selects the older `web/parser/fields.ts`). One Jev request answers
-  independent questions over candidates that code proposes: the next 120 days
-  with their relations ("Kasım'ın 1. cuması"), months and seasons, every number
-  occurrence with its nearby words, place lists, event types (with the clause
-  that names each) and the topics the message uses. Jev selects; code does the
-  calendar math, the place hierarchy and the plan composition (TypeSafe value
-  extraction and date-extraction cookbooks). A stated field that code cannot
-  resolve returns a clarification for that field, never a search without it.
+- `web/lib/gemini-slot-filler.ts`, `web/parser/reader-v3.ts` and
+  `web/lib/span-interpreter.ts` interpret Turkish and English requests
+  (`span-v2` plan protocol). When `GEMINI_API_KEY` is configured,
+  `INPUT_READER` defaults to `gemini-slots` (`gemini-3.5-flash-lite`,
+  `temperature: 0`, `responseJsonSchema`, `thinkingLevel: 'low'`) and falls
+  back automatically to Jev `reader-v3` on transient provider failures (such
+  as HTTP 503). When `GEMINI_API_KEY` is absent, `INPUT_READER` defaults to
+  `v3`; `INPUT_READER=v3` or `INPUT_READER=fields` selects Jev directly.
+  In `gemini-slots`, code supplies a 21-day Istanbul calendar anchor, Gemini
+  extracts only the stated slots, and deterministic code owns place hierarchy
+  and plan composition. In `v3`, one Jev request answers independent questions
+  over code-proposed candidates: the next 120 days with their relations
+  ("Kasım'ın 1. cuması"), months and seasons, every number occurrence with its
+  nearby words, place lists, event types (with the clause that names each) and
+  the topics the message uses. A stated field that code cannot resolve returns
+  a clarification for that field, never a search without it.
 - Hard conditions are checkable facts: date, time, place, price, event type,
   a named genre or topic, a checkable format (outdoors, seated, wheelchair),
   attendee ages, children or family as the audience, and exclusions of these.

@@ -2,6 +2,9 @@
 export interface RuntimeEnv extends NodeJS.ProcessEnv {
   TYPESAFE_API_KEY?: string;
   TYPESAFE_MODEL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_READER_MODEL?: string;
+  GEMINI_THINKING_LEVEL?: string;
   VOYAGE_API_KEY?: string;
   VOYAGE_MODEL?: string;
   VOYAGE_DIMENSIONS?: string;

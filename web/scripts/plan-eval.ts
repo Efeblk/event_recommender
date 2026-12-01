@@ -18,6 +18,13 @@ import {
   type PlanEvalSummary,
 } from '../evals/plan-eval.ts';
 import { inputReaderFrom, type InputReader } from '../lib/interpreter-config.ts';
+import {
+  DEFAULT_GEMINI_SLOT_MODEL,
+  geminiSlotConfigFrom,
+  interpretGeminiSlots,
+  type GeminiSlotConfig,
+  type ThinkingLevel,
+} from '../lib/gemini-slot-filler.ts';
 import { jevConfigFrom, type JevConfig } from '../lib/jev.ts';
 import { validateSearchPlan } from '../lib/plan-evidence.ts';
 import { validatePlanState } from '../lib/plan-state.ts';
@@ -45,8 +52,12 @@ export interface PlanEvalRow {
   error?: string;
   /** Provider tokens for this request (thinking counts as output). */
   usage?: { input_tokens: number; output_tokens: number };
+  /** Thinking tokens breakdown when reported by the provider. */
+  thinkingTokens?: number;
   /** Wall time of the parse; a cache replay is not a latency measurement. */
   elapsedMs?: number;
+  /** Pure provider HTTP round-trip time (excludes pacing wait). */
+  apiMs?: number;
 }
 
 export interface PlanEvalOutput {
@@ -125,6 +136,7 @@ export class PlanEvalTransport {
   paidCalls = 0;
   halted = false;
   lastCallError: string | null = null;
+  lastApiMs: number | undefined = undefined;
   private lastLiveCallAt = 0;
   private options: TransportOptions;
 
@@ -134,6 +146,7 @@ export class PlanEvalTransport {
 
   clearCallError(): void {
     this.lastCallError = null;
+    this.lastApiMs = undefined;
   }
 
   fetcher: typeof fetch = async (input, init) => {
@@ -264,6 +277,7 @@ export class PlanEvalTransport {
 
     this.paidCalls++;
     this.lastLiveCallAt = nowFn();
+    const apiStarted = Date.now();
 
     let response: Response;
     try {
@@ -290,6 +304,7 @@ export class PlanEvalTransport {
       this.lastCallError = 'provider response read error';
       throw error;
     }
+    this.lastApiMs = Date.now() - apiStarted;
 
     const digest = sha256(bytes);
     const bodyBase64 = bytes.toString('base64');
@@ -339,7 +354,7 @@ export async function evaluateFixtureCase(
   options: {
     referenceDate: string;
     timezone: 'Europe/Istanbul';
-    config: JevConfig;
+    config: JevConfig | GeminiSlotConfig;
     transport: PlanEvalTransport;
     reader?: InputReader;
     live?: boolean;
@@ -356,16 +371,27 @@ export async function evaluateFixtureCase(
   options.transport.clearCallError();
   let actual: ActualOutcome;
   let usage: PlanEvalRow['usage'];
+  let thinkingTokens: number | undefined;
   const started = Date.now();
   let elapsedMs: number | undefined;
   try {
-    const result = await interpretSpanInput(input, {
-      config: options.config,
-      fetcher: options.transport.fetcher,
-      reader: options.reader ?? 'fields',
-    });
+    const result =
+      options.reader === 'gemini-slots'
+        ? await interpretGeminiSlots(input, {
+            config: options.config as GeminiSlotConfig,
+            fetcher: options.transport.fetcher,
+          })
+        : await interpretSpanInput(input, {
+            config: options.config as JevConfig,
+            fetcher: options.transport.fetcher,
+            reader: options.reader ?? 'fields',
+          });
     elapsedMs = Date.now() - started;
     usage = result.debug.usage;
+    if (result.debug.answers.thinking_tokens !== undefined) {
+      const parsedThinking = Number(result.debug.answers.thinking_tokens);
+      if (Number.isFinite(parsedThinking)) thinkingTokens = parsedThinking;
+    }
     if (result.status === 'accepted') {
       try {
         validatePlanState({
@@ -402,7 +428,11 @@ export async function evaluateFixtureCase(
     actual,
     score: scoreCase(item, actual, options.referenceDate),
     ...(usage ? { usage } : {}),
+    ...(thinkingTokens !== undefined ? { thinkingTokens } : {}),
     ...(elapsedMs !== undefined ? { elapsedMs } : {}),
+    ...(options.transport.lastApiMs !== undefined
+      ? { apiMs: options.transport.lastApiMs }
+      : {}),
   };
 }
 
@@ -413,12 +443,13 @@ export async function runPlanEval(options: {
   outputPath?: string;
   ledgerPath?: string;
   reader?: InputReader;
+  thinkingLevel?: ThinkingLevel;
   live?: boolean;
   budget?: PlanEvalBudget;
   reserveUsd?: number;
   intervalMs?: number;
   onlyIds?: string[];
-  config?: JevConfig;
+  config?: JevConfig | GeminiSlotConfig;
   network?: typeof fetch;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
@@ -427,17 +458,35 @@ export async function runPlanEval(options: {
   const reader = options.reader ?? 'fields';
   const config =
     options.config ??
-    (live
-      ? jevConfigFrom({
-          TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY,
-          TYPESAFE_MODEL: process.env.TYPESAFE_MODEL,
-        })
-      : {
-          apiKey: 'offline-replay',
-          model: process.env.TYPESAFE_MODEL ?? 'jev-1.13.0',
-        });
+    (reader === 'gemini-slots'
+      ? live
+        ? geminiSlotConfigFrom({
+            GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+            GEMINI_READER_MODEL: process.env.GEMINI_READER_MODEL,
+            GEMINI_THINKING_LEVEL:
+              options.thinkingLevel ?? process.env.GEMINI_THINKING_LEVEL,
+          })
+        : {
+            apiKey: 'offline-replay',
+            model:
+              process.env.GEMINI_READER_MODEL ?? DEFAULT_GEMINI_SLOT_MODEL,
+            thinkingLevel: options.thinkingLevel ?? 'low',
+          }
+      : live
+        ? jevConfigFrom({
+            TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY,
+            TYPESAFE_MODEL: process.env.TYPESAFE_MODEL,
+          })
+        : {
+            apiKey: 'offline-replay',
+            model: process.env.TYPESAFE_MODEL ?? 'jev-1.13.0',
+          });
   if (!config) {
-    throw new Error('TYPESAFE_API_KEY is required for live plan evaluation.');
+    throw new Error(
+      reader === 'gemini-slots'
+        ? 'GEMINI_API_KEY is required for live Gemini plan evaluation.'
+        : 'TYPESAFE_API_KEY is required for live plan evaluation.',
+    );
   }
   if (live) {
     validateBudget(options.budget);
@@ -533,6 +582,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       cache: { type: 'string', default: 'work/plan-eval/cache' },
       output: { type: 'string' },
       reader: { type: 'string', default: 'fields' },
+      'thinking-level': { type: 'string' },
       live: { type: 'boolean', default: false },
       budget: { type: 'string' },
       'reserve-usd': { type: 'string' },
@@ -543,6 +593,16 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   });
 
   const reader = inputReaderFrom({ INPUT_READER: values.reader });
+  const thinkingLevel = values['thinking-level'] as ThinkingLevel | undefined;
+  if (
+    thinkingLevel !== undefined &&
+    thinkingLevel !== 'minimal' &&
+    thinkingLevel !== 'low' &&
+    thinkingLevel !== 'medium' &&
+    thinkingLevel !== 'high'
+  ) {
+    throw new Error('--thinking-level must be minimal, low, medium or high.');
+  }
   const reserveUsd =
     values['reserve-usd'] === undefined ? undefined : Number(values['reserve-usd']);
   if (reserveUsd !== undefined && !(Number.isFinite(reserveUsd) && reserveUsd > 0))
@@ -581,6 +641,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     outputPath,
     ledgerPath,
     reader,
+    thinkingLevel,
     live: values.live,
     budget,
     reserveUsd,

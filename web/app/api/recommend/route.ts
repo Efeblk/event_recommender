@@ -10,6 +10,7 @@ import {
   type RateLimitResult,
 } from '@/lib/store';
 import { jevConfigFrom, rankWithJev } from '@/lib/jev';
+import { geminiSlotConfigFrom } from '@/lib/gemini-slot-filler';
 import { voyageConfigFrom } from '@/lib/voyage';
 import { sharedQueryEmbedder } from '@/lib/query-embedding';
 import { interpretSpanInput } from '@/lib/span-interpreter';
@@ -123,11 +124,15 @@ async function postWithinBudget(
   try {
     requestSignal.throwIfAborted();
     const config = jevConfigFrom(runtime());
-    const inputInterpreter = inputInterpreterFrom(runtime(), Boolean(config));
-    const inputReader = inputReaderFrom(runtime());
+    const geminiConfig = geminiSlotConfigFrom(runtime());
+    const inputInterpreter = inputInterpreterFrom(
+      runtime(),
+      Boolean(config || geminiConfig),
+    );
+    const inputReader = inputReaderFrom(runtime(), Boolean(geminiConfig));
     const embeddingConfig = voyageConfigFrom(runtime());
     const providerFetch = fetchWithSignal(requestSignal);
-    const paid = Boolean(config || embeddingConfig);
+    const paid = Boolean(config || geminiConfig || embeddingConfig);
     if (visitorRateLimitEnabled(runtime())) {
       const requestLimit = await requestRateLimit(request, paid);
       if (!requestLimit.allowed) return limited(requestLimit);
@@ -196,6 +201,7 @@ async function postWithinBudget(
       candidates: (filters) =>
         measured('candidates', () => candidates(filters)),
       config,
+      geminiConfig,
       embeddingConfig,
       vectors: (events, config) =>
         measured('vectors', () => voyageVectorsFor(events, config)),

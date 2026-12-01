@@ -12,10 +12,13 @@ void test('span-v2 is the default when Jev is configured, rules otherwise', () =
   assert.throws(() => inputInterpreterFrom({ INPUT_INTERPRETER: 'span-v3' }, true));
 });
 
-void test('v3 is the default input reader; fields stays available', () => {
+void test('gemini-slots is the default when Gemini is configured, v3 otherwise', () => {
   assert.equal(inputReaderFrom({}), 'v3');
   assert.equal(inputReaderFrom({ INPUT_READER: ' ' }), 'v3');
-  assert.equal(inputReaderFrom({ INPUT_READER: 'fields' }), 'fields');
-  assert.equal(inputReaderFrom({ INPUT_READER: 'v3' }), 'v3');
+  assert.equal(inputReaderFrom({}, true), 'gemini-slots');
+  assert.equal(inputReaderFrom({ INPUT_READER: ' ' }, true), 'gemini-slots');
+  assert.equal(inputReaderFrom({ INPUT_READER: 'fields' }, true), 'fields');
+  assert.equal(inputReaderFrom({ INPUT_READER: 'v3' }, true), 'v3');
+  assert.equal(inputReaderFrom({ INPUT_READER: 'gemini-slots' }, false), 'gemini-slots');
   assert.throws(() => inputReaderFrom({ INPUT_READER: 'v4' }));
 });
