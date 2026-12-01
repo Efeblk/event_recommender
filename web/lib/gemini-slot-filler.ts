@@ -216,6 +216,10 @@ export interface GeminiSlotExtraction {
     optional?: boolean;
   };
   order?: 'none' | 'soonest' | 'cheapest';
+  /** 2-6 Turkish catalog retrieval keywords (genre, topic, format, vibe, artist); never negated items. */
+  searchKeywords?: string[];
+  /** False only when exact hard filters fully capture the request (no mood, vibe, named artist/title, or open-ended activity). */
+  needsRerank?: boolean;
 }
 
 export const GEMINI_SLOT_SCHEMA = {
@@ -408,6 +412,17 @@ export const GEMINI_SLOT_SCHEMA = {
       enum: ['none', 'soonest', 'cheapest'],
       description: 'Explicit sort preference ("en ucuz" -> cheapest, "en yakın/soonest" -> soonest).',
     },
+    searchKeywords: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        '2-6 concise Turkish catalog search keywords for retrieval: named artist/title/venue, positive genre/topic/activity in Turkish, and for mood/vibe or English requests, Turkish event-format terms that match (e.g. calm/intimate -> akustik, oda müziği, resital, caz, sinema; pottery -> seramik, çömlek; dancing -> dans, parti, dj). Never include excluded/negated items, dates, prices, or filler words.',
+    },
+    needsRerank: {
+      type: 'boolean',
+      description:
+        'Set false ONLY when the user only states exact checkable filters (date, time, place, category, budget, exclusions, party, age) with NO mood/vibe, NO soft preference, NO named artist/show/venue, and NO open-ended activity. Otherwise true.',
+    },
   },
   required: ['outcome'],
 } as const;
@@ -528,20 +543,43 @@ export function buildCalendarAnchor(referenceDate: string): string {
   ].join('\n');
 }
 
+/** Model-aware thinking configuration: Gemini 2.5 uses thinkingBudget; Gemini 3.x uses thinkingLevel. */
+export function thinkingConfigFor(
+  model: string,
+  thinkingLevel: ThinkingLevel,
+): Record<string, unknown> {
+  if (model.startsWith('gemini-2.5-')) {
+    const budget =
+      thinkingLevel === 'minimal'
+        ? 0
+        : thinkingLevel === 'low'
+          ? 0
+          : thinkingLevel === 'medium'
+            ? 512
+            : 1024;
+    return { thinkingBudget: budget };
+  }
+  return { thinkingLevel };
+}
+
 export function buildSlotFillerRequest(
   input: ParserInput,
-  options?: { thinkingLevel?: ThinkingLevel },
+  options?: { thinkingLevel?: ThinkingLevel; model?: string },
 ) {
   const thinkingLevel = options?.thinkingLevel ?? 'low';
-  const userText = `${buildCalendarAnchor(input.referenceDate)}\n\nMessage:\n${input.utterance}`;
+  const model = options?.model ?? DEFAULT_GEMINI_SLOT_MODEL;
+  // Front-load the daily calendar anchor in systemInstruction so the entire
+  // ~2,200-token prefix stays identical across all requests on the same day,
+  // enabling Gemini's automatic implicit prompt cache (90% input discount).
+  const systemText = `${SYSTEM_INSTRUCTION}\n\nCALENDAR ANCHOR:\n${buildCalendarAnchor(input.referenceDate)}`;
   return {
-    systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-    contents: [{ role: 'user', parts: [{ text: userText }] }],
+    systemInstruction: { parts: [{ text: systemText }] },
+    contents: [{ role: 'user', parts: [{ text: input.utterance }] }],
     generationConfig: {
       temperature: 0,
       responseMimeType: 'application/json',
       responseJsonSchema: GEMINI_SLOT_SCHEMA,
-      thinkingConfig: { thinkingLevel },
+      thinkingConfig: thinkingConfigFor(model, thinkingLevel),
     },
   };
 }
@@ -985,6 +1023,7 @@ export interface SlotFillerUsage {
   output_tokens: number;
   thinking_tokens: number;
   candidate_tokens: number;
+  cached_tokens: number;
 }
 
 export function parseSlotFillerResponse(
@@ -1000,6 +1039,7 @@ export function parseSlotFillerResponse(
       promptTokenCount?: number;
       candidatesTokenCount?: number;
       thoughtsTokenCount?: number;
+      cachedContentTokenCount?: number;
     };
   };
   const candidate = response.candidates?.[0];
@@ -1013,11 +1053,13 @@ export function parseSlotFillerResponse(
   const meta = response.usageMetadata ?? {};
   const candidateTokens = meta.candidatesTokenCount ?? 0;
   const thinkingTokens = meta.thoughtsTokenCount ?? 0;
+  const cachedTokens = meta.cachedContentTokenCount ?? 0;
   const usage: SlotFillerUsage = {
     input_tokens: meta.promptTokenCount ?? 0,
     output_tokens: candidateTokens + thinkingTokens,
     thinking_tokens: thinkingTokens,
     candidate_tokens: candidateTokens,
+    cached_tokens: cachedTokens,
   };
   try {
     const parsed = JSON.parse(text) as unknown;
@@ -1028,6 +1070,14 @@ export function parseSlotFillerResponse(
   } catch {
     return null;
   }
+}
+
+const PLAN_CACHE_MAX = 256;
+const PLAN_CACHE_TTL_MS = 30 * 60_000;
+const planCache = new Map<string, { expiresAt: number; result: ParseResult }>();
+
+function cacheKeyFor(input: ParserInput, config: GeminiSlotConfig): string {
+  return `${config.model}|${config.thinkingLevel}|${input.referenceDate}|${fold(input.utterance).replace(/\s+/gu, ' ').trim()}`;
 }
 
 export async function interpretGeminiSlots(
@@ -1043,9 +1093,22 @@ export async function interpretGeminiSlots(
     if (!config?.apiKey.trim() || !/^gemini-[a-z0-9.-]{1,60}$/u.test(config.model)) {
       throw new Error(UNAVAILABLE);
     }
+    // Use in-memory parsed-plan LRU cache only in live default-fetch mode
+    // (never when a test or plan-eval supplies a custom fetcher).
+    const useMemoryCache = !options.fetcher && input.previousState === null;
+    const memKey = useMemoryCache ? cacheKeyFor(input, config) : '';
+    if (useMemoryCache) {
+      const hit = planCache.get(memKey);
+      if (hit && hit.expiresAt > Date.now()) {
+        planCache.delete(memKey);
+        planCache.set(memKey, hit);
+        return hit.result;
+      }
+    }
     const serialized = JSON.stringify(
       buildSlotFillerRequest(input, {
         thinkingLevel: config.thinkingLevel,
+        model: config.model,
       }),
     );
     if (new TextEncoder().encode(serialized).byteLength > MAX_REQUEST_BYTES) {
@@ -1079,39 +1142,65 @@ export async function interpretGeminiSlots(
     const parsed = parseSlotFillerResponse(value);
     if (!parsed) throw new Error(UNAVAILABLE);
     const converted = slotsToPlan(parsed.slots, input.referenceDate);
+    const keywords = Array.isArray(parsed.slots.searchKeywords)
+      ? parsed.slots.searchKeywords
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0 && item.length <= 40)
+          .slice(0, 8)
+      : [];
+    const needsRerank = parsed.slots.needsRerank !== false;
     const debug: Debug = {
       mentions: [],
       answers: {
         reader: 'gemini-slots',
         slots: JSON.stringify(parsed.slots),
+        needs_rerank: needsRerank ? 'true' : 'false',
+        ...(keywords.length ? { search_keywords: keywords.join(' ') } : {}),
         thinking_tokens: String(parsed.usage.thinking_tokens),
         candidate_tokens: String(parsed.usage.candidate_tokens),
+        cached_tokens: String(parsed.usage.cached_tokens),
       },
       usage: {
         input_tokens: parsed.usage.input_tokens,
         output_tokens: parsed.usage.output_tokens,
       },
     };
-    if (converted.status === 'decline') {
-      return {
-        status: 'unsupported',
-        reason: converted.reason,
-        unresolvedSpans: [],
-        debug,
-      };
+    const finalResult: ParseResult =
+      converted.status === 'decline'
+        ? {
+            status: 'unsupported',
+            reason: converted.reason,
+            unresolvedSpans: [],
+            debug,
+          }
+        : (() => {
+            const operations: Operation[] = [];
+            for (const cond of converted.plan.hard.type === 'all'
+              ? converted.plan.hard.children
+              : []) {
+              operations.push({ op: 'add', strength: 'hard', condition: cond });
+            }
+            for (const cond of converted.plan.preferences) {
+              operations.push({ op: 'add', strength: 'preferred', condition: cond });
+            }
+            if (converted.plan.order !== 'none') {
+              operations.push({ op: 'order', value: converted.plan.order });
+            }
+            const resultingPlan = applyOperations(null, operations);
+            return { status: 'accepted', operations, resultingPlan, debug };
+          })();
+    if (useMemoryCache) {
+      if (planCache.size >= PLAN_CACHE_MAX) {
+        const oldest = planCache.keys().next().value;
+        if (oldest !== undefined) planCache.delete(oldest);
+      }
+      planCache.set(memKey, {
+        expiresAt: Date.now() + PLAN_CACHE_TTL_MS,
+        result: finalResult,
+      });
     }
-    const operations: Operation[] = [];
-    for (const cond of converted.plan.hard.type === 'all' ? converted.plan.hard.children : []) {
-      operations.push({ op: 'add', strength: 'hard', condition: cond });
-    }
-    for (const cond of converted.plan.preferences) {
-      operations.push({ op: 'add', strength: 'preferred', condition: cond });
-    }
-    if (converted.plan.order !== 'none') {
-      operations.push({ op: 'order', value: converted.plan.order });
-    }
-    const resultingPlan = applyOperations(null, operations);
-    return { status: 'accepted', operations, resultingPlan, debug };
+    return finalResult;
   } catch {
     throw new Error(UNAVAILABLE);
   }

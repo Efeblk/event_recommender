@@ -44,7 +44,8 @@ import { planRetrievalQuery } from './plan-query.ts';
 import { softPreferencesFor } from './soft-preferences.ts';
 import { interpretSpanInput } from './span-interpreter.ts';
 import type { GeminiSlotConfig } from './gemini-slot-filler.ts';
-import type { InputReader } from './interpreter-config.ts';
+import { rankWithGemini } from './gemini-ranker.ts';
+import type { InputReader, RankProvider } from './interpreter-config.ts';
 import { isStandaloneInputReset } from './input-reset.ts';
 import { isAlternativesRequest, isStandaloneAlternativesRequest } from './intent.ts';
 import type { Atom, Condition, Plan } from '../parser/contract.ts';
@@ -203,7 +204,9 @@ export interface Dependencies {
   };
   inputInterpreter?: 'rules' | 'jev-v1' | 'span-v2';
   inputReader?: InputReader;
+  rankProvider?: RankProvider;
   geminiConfig?: GeminiSlotConfig | null;
+  geminiRank?: typeof rankWithGemini;
   spanInterpret?: typeof interpretSpanInput;
   interpret?: typeof interpretInput;
   pinCatalog?: (now: Date) => Promise<PinnedRecommendationCatalog | null>;
@@ -503,6 +506,7 @@ async function recommendResolved(
   intent?: IntentState,
   plan?: Plan,
   planRequests: string[] = [],
+  skipRerankRequested = false,
 ): Promise<SearchResult> {
   const now = deps.now ?? new Date();
   const { filters, issue } = plan
@@ -708,39 +712,80 @@ async function recommendResolved(
     intent,
     resolved,
   )).map((event) => ({ event }));
-  if (deps.config) {
+  const hasFlexibleWindow = shortlist.some(
+    (event) => event.attendanceTiming?.kind === 'admission_window',
+  );
+  const skipRerank =
+    skipRerankRequested &&
+    !needsProgramJudgment &&
+    !hasFlexibleWindow &&
+    (plan?.preferences.length ?? 0) === 0;
+  const rankProvider = deps.rankProvider ?? 'auto';
+  const canRankJev = Boolean(deps.config && rankProvider !== 'gemini');
+  const canRankGemini = Boolean(deps.geminiConfig && rankProvider !== 'jev');
+  if (!skipRerank && (canRankJev || canRankGemini)) {
     try {
-      const result = await (deps.rank ?? rankWithJev)(
-        deps.config,
-        {
-          ...input,
-          ...(intent ? { message: recommendationQuery(intent) } : {}),
-          ...(plan
-            ? {
-                // The user's own words carry names and nuance the plan cannot
-                // type; the plan alone decides admission.
-                message:
-                  planRequests.at(-1) ??
-                  'Etkinlikleri doğrulanmış plan ve tercihlere göre değerlendir.',
-                history: planRequests
-                  .slice(0, -1)
-                  .map((content) => ({ role: 'user' as const, content })),
-                plan,
-                planEvidence: Object.fromEntries(
-                  shortlist.map((event) => [
-                    event.id,
-                    evaluatePlan(event, plan, now).evidence,
-                  ]),
-                ),
-              }
-            : {}),
-          filters,
-          ...(plan ? {} : { history: context.history }),
-          requirements,
-          ...(intent ? { preferences: intent.preferences } : {}),
-        },
-        shortlist,
-      );
+      const rankInput = {
+        ...input,
+        ...(intent ? { message: recommendationQuery(intent) } : {}),
+        ...(plan
+          ? {
+              // The user's own words carry names and nuance the plan cannot
+              // type; the plan alone decides admission.
+              message:
+                planRequests.at(-1) ??
+                'Etkinlikleri doğrulanmış plan ve tercihlere göre değerlendir.',
+              history: planRequests
+                .slice(0, -1)
+                .map((content) => ({ role: 'user' as const, content })),
+              plan,
+              planEvidence: Object.fromEntries(
+                shortlist.map((event) => [
+                  event.id,
+                  evaluatePlan(event, plan, now).evidence,
+                ]),
+              ),
+            }
+          : {}),
+        filters,
+        ...(plan ? {} : { history: context.history }),
+        requirements,
+        ...(intent ? { preferences: intent.preferences } : {}),
+      };
+      const preferGemini =
+        rankProvider === 'gemini' || (!deps.config && Boolean(deps.geminiConfig));
+      let result: JevRanking;
+      if (preferGemini && deps.geminiConfig) {
+        try {
+          result = await (deps.geminiRank ?? rankWithGemini)(
+            deps.geminiConfig,
+            rankInput,
+            shortlist,
+          );
+        } catch (error) {
+          if (!deps.config) throw error;
+          result = await (deps.rank ?? rankWithJev)(
+            deps.config,
+            rankInput,
+            shortlist,
+          );
+        }
+      } else {
+        try {
+          result = await (deps.rank ?? rankWithJev)(
+            deps.config!,
+            rankInput,
+            shortlist,
+          );
+        } catch (error) {
+          if (!deps.geminiConfig || rankProvider === 'jev') throw error;
+          result = await (deps.geminiRank ?? rankWithGemini)(
+            deps.geminiConfig,
+            rankInput,
+            shortlist,
+          );
+        }
+      }
       const selected = selectJevEvents(
         shortlist,
         result,
@@ -993,11 +1038,23 @@ async function recommendSpan(
         ].slice(-100)
       : [];
   // Newest words first so truncation drops the oldest context.
+  const expandedKeywords =
+    'debug' in interpreted &&
+    typeof interpreted.debug?.answers?.search_keywords === 'string'
+      ? interpreted.debug.answers.search_keywords.trim()
+      : '';
   const query =
-    [planRetrievalQuery(state.plan), ...[...state.requests].reverse()]
+    [
+      expandedKeywords,
+      planRetrievalQuery(state.plan),
+      ...[...state.requests].reverse(),
+    ]
       .filter(Boolean)
       .join('\n')
       .slice(0, 1200) || 'İstanbul etkinlikleri';
+  const skipRerankRequested =
+    'debug' in interpreted &&
+    interpreted.debug?.answers?.needs_rerank === 'false';
   const result = await recommendResolved(
     {
       ...input,
@@ -1010,6 +1067,7 @@ async function recommendSpan(
     undefined,
     state.plan,
     state.requests,
+    skipRerankRequested,
   );
   return { ...result, planState: state, excludedIds: excludeIds };
 }

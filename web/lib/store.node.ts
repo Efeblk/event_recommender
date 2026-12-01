@@ -18,6 +18,7 @@ import { voyageConfigFrom, voyageCacheKey, type VoyageConfig } from './voyage.ts
 import type { Lease } from './storage-contract.ts';
 import { createPostgresCatalog } from './postgres-catalog.node.ts';
 import { createPipelineCatalog } from './pipeline-catalog.node.ts';
+import { createLocalStore } from './local-catalog.node.ts';
 import { requestLogKey, type RequestLogEntry } from './request-log.ts';
 export type { RateLimitResult } from './rate-limit.ts';
 
@@ -29,12 +30,13 @@ let clients: ReturnType<typeof createGcpClients> | undefined;
 let postgres: ReturnType<typeof createPostgresCatalog> | ReturnType<typeof createPipelineCatalog> | undefined;
 function postgresCatalog() {
   const backend = env.CATALOG_BACKEND ?? 'snapshots';
-  if (backend === 'snapshots') return null;
+  if (backend === 'snapshots' || backend === 'local') return null;
   if (!['postgres', 'pipeline'].includes(backend)) throw new Error('Unsupported catalog backend');
   return postgres ??= backend === 'pipeline' ? createPipelineCatalog(env) : createPostgresCatalog(env);
 }
 /** Stores one request log entry in the collection bucket. */
 export async function logRequest(entry: RequestLogEntry) {
+  if (env.CATALOG_BACKEND === 'local') return;
   const { blobs } = await storageClients();
   await blobs.putImmutable(requestLogKey(env.DEPLOYMENT_ENV ?? 'default', entry), JSON.stringify(entry));
 }
@@ -42,6 +44,15 @@ export async function pinRecommendationCatalog(now: Date) {
   return postgresCatalog()?.pin(now) ?? null;
 }
 export async function preparedCatalogReadiness() {
+  if (env.CATALOG_BACKEND === 'local') {
+    const catalog = await (await store()).catalogStatus();
+    return {
+      ready: catalog.status === 'ready',
+      backend: 'local' as const,
+      catalog,
+      reasons: catalog.status === 'ready' ? [] : [`catalog_${catalog.status}`],
+    };
+  }
   return postgresCatalog()?.readiness() ?? null;
 }
 function storageClients() {
@@ -51,6 +62,9 @@ function storageClients() {
   }));
 }
 function store() {
+  if (env.CATALOG_BACKEND === 'local') {
+    return (instance ??= Promise.resolve(createLocalStore(env)));
+  }
   return (instance ??= storageClients()
     .then((clients) => {
       const voyage = voyageConfigFrom({
@@ -137,7 +151,10 @@ export const saveVoyageVectors: HighLevelStore['saveVoyageVectors'] = async (
   ...args
 ) => (await store()).saveVoyageVectors(...args);
 export function collectionStateConfigured() {
-  return Boolean(env.GCP_STORAGE_BUCKET && env.BIPLAN_GCP_PROJECT);
+  return (
+    env.CATALOG_BACKEND === 'local' ||
+    Boolean(env.GCP_STORAGE_BUCKET && env.BIPLAN_GCP_PROJECT)
+  );
 }
 
 export async function digest(text: string) {

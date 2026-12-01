@@ -26,16 +26,25 @@ async function run(args, env = process.env, cwd = webRoot) {
 }
 
 let settings = {};
-for (const path of [join(webRoot, '.env'), devVarsPath]) {
+for (const path of [join(webRoot, '.env'), join(webRoot, '.env.local'), devVarsPath]) {
   try {
     settings = { ...settings, ...parseEnv(await readFile(path, 'utf8')) };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
 }
+const gcpConfigured = Boolean(
+  process.env.BIPLAN_GCP_PROJECT || settings.BIPLAN_GCP_PROJECT,
+);
 const environment = {
   ...settings,
   ...process.env,
+  ...(!gcpConfigured && !(process.env.CATALOG_BACKEND || settings.CATALOG_BACKEND)
+    ? {
+        CATALOG_BACKEND: 'local',
+        BIPLAN_LOCAL_ALLOW_STALE_SNAPSHOT: 'true',
+      }
+    : {}),
   BIPLAN_RUNTIME: 'node',
   SYNC_TOKEN: token,
   HOST: '127.0.0.1',

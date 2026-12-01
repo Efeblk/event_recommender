@@ -200,6 +200,7 @@ void test('parseSlotFillerResponse separates thought and candidate tokens', () =
     output_tokens: 175,
     thinking_tokens: 150,
     candidate_tokens: 25,
+    cached_tokens: 0,
   });
 });
 
