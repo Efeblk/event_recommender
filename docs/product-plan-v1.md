@@ -1192,4 +1192,21 @@ checks still pass, and the per-request cost does not increase without approval.
   `$0.0000` API cost. Kept out of production because it lacks policy and
   rejection filtering (surfaced kids shows on adult dance and musical queries
   and a networking event on a partner date query) and exceeds a 1 GB container
-  memory budget. No paid calls in this branch.
+  memory budget. No paid calls in this branch. Merged as
+  [PR 105](https://github.com/Efeblk/event_recommender/pull/105) (`10d04f1`).
+- 2026-12-02: Upgraded lexical retrieval and cheap catalog signals on branch
+  `t3/retrieval-recall-and-signals` (`web/lib/hybrid.ts`,
+  `web/lib/retrieval.ts`, `web/lib/plan-query.ts`, `web/lib/recommend.ts`):
+  added general EN-TR bilingual synonym groups, `sourceCategory` metadata
+  indexing, `planExcludedTerms` stripping for negated terms, Turkish
+  `sakın`/`sakin` disambiguation, high-df filter-echo title scaling, lexical
+  `calmMoodShortlistCoverage` without Voyage vectors, upgraded
+  `hasChildAudienceEvidence` (catching inflected Turkish child-show forms and
+  `pedagog` markers while keeping adult age floors and infant-free museum
+  notices neutral), and a bounded zero-AI `eventSignalScore` tie-breaker
+  (multi-offer, completeness, active venue). Avoidable kids-show leakage across
+  all 36 golden queries dropped to 1, `en08` pottery hit 2/2, `tr08`/`en06`
+  surfaced adult productions (`İçimizdeki Şeytan`, `Cyrano de Bergerac`,
+  `Palto`) ahead of kids plays, and `tr10` replaced title-echo concerts with
+  diverse Istanbul concerts. 933 web tests, typecheck, lint, `build:node` and
+  `test:smoke:node` passed. No paid calls.

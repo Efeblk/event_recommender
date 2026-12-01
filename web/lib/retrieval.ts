@@ -11,7 +11,11 @@ import {
   isFullPreferenceReset,
 } from './intent.ts';
 import type { Category } from './types.ts';
-import { bm25Rank, hybridRank, type SemanticRanking } from './hybrid.ts';
+import {
+  bm25ScoreEvents,
+  hybridRank,
+  type SemanticRanking,
+} from './hybrid.ts';
 import { displayShowIdentity } from './event-merge.ts';
 import type { IntentState } from './input-state.ts';
 import { retrievalQuery } from './input-retrieval.ts';
@@ -29,6 +33,8 @@ export interface ResolvedRetrievalContext {
   /** Committed preferences; do not reconstruct them from superseded requests. */
   calmOptionalMood?: boolean;
   childAudienceRequested?: boolean;
+  /** Explicitly negated terms that must not boost lexical matches. */
+  excludedTerms?: string[];
 }
 
 export interface SearchContext {
@@ -238,29 +244,44 @@ function requestsCalmOptionalMood(message: string, history: Message[]) {
 function calmFormatTags(event: EventRecord) {
   const title = normalize(event.title);
   const description = normalize(event.description);
+  const sourceCategory = normalize(event.sourceCategory ?? '');
   const text = `${title} ${description}`;
   const tags: string[] = [];
   const highEnergy =
-    /\b(?:yuksek sesli|enerjik\s+(?:rock|metal)|hard rock|heavy metal)\b/.test(
+    /\b(?:yuksek sesli|enerjik\s+(?:rock|metal)|hard rock|heavy metal|techno|rave|clubbing|after\s*party|dj\s+set)\b/.test(
       text,
     );
   if (
-    /\bakustik\b/.test(text) &&
-    !/\bakustik\b[^.!?]{0,20}\b(?:degil|olmayan|yok)\b/.test(text)
+    /\b(?:akustik|acoustic)\b/.test(text) &&
+    !/\b(?:akustik|acoustic)\b[^.!?]{0,20}\b(?:degil|olmayan|yok|not)\b/.test(text)
   )
     tags.push('acoustic');
   const stringProgram =
-    /\b(?:viyolonsel|cello|yayli|keman|oda muzigi)\b[^.!?]{0,64}\b(?:konser|program|performans|resital|eser|muzik)\b/.test(
+    /\b(?:viyolonsel|cello|yayli|strings?|kuartet|quartet|keman|violin|oda muzigi|chamber)\b[^.!?]{0,64}\b(?:konser|program|performans|resital|eser|muzik|aksam|aksami|mozart|vivaldi|bach|chopin|beethoven)\b/.test(
       text,
     ) ||
-    /\b(?:konser|program|performans|resital|eser|muzik)\b[^.!?]{0,64}\b(?:viyolonsel|cello|yayli|keman|oda muzigi)\b/.test(
+    /\b(?:konser|program|performans|resital|eser|muzik|aksam|aksami|mozart|vivaldi|bach|chopin|beethoven)\b[^.!?]{0,64}\b(?:viyolonsel|cello|yayli|strings?|kuartet|quartet|keman|violin|oda muzigi|chamber)\b/.test(
       text,
     ) ||
-    /\b(?:viyolonsel|cello|yayli|keman|oda muzigi)\b/.test(title);
+    /\b(?:viyolonsel|cello|yayli|strings?|kuartet|quartet|keman|violin|oda muzigi|chamber)\b/.test(
+      title,
+    );
   if (stringProgram && !highEnergy) tags.push('chamber-strings');
-  if (!highEnergy && /\b(?:piyano resitali|klasik muzik|resital)\b/.test(text))
+  if (
+    !highEnergy &&
+    (/\b(?:piyano resitali|piano recital|klasik muzik|classical|resital|recital)\b/.test(
+      text,
+    ) ||
+      /\b(?:klasik|classical)\b/.test(sourceCategory))
+  )
     tags.push('recital-classical');
-  if (/\b(?:candle|mum isigi|mum isiginda)\b/.test(text))
+  if (
+    !highEnergy &&
+    event.category === 'Konser' &&
+    (/\b(?:caz|jazz)\b/.test(title) || /\b(?:caz|jazz)\b/.test(sourceCategory))
+  )
+    tags.push('jazz-intimate');
+  if (/\b(?:candle|candlelight|mum isigi|mum isiginda)\b/.test(text))
     tags.push('candle-format');
   return tags;
 }
@@ -296,15 +317,19 @@ function calmMoodShortlistCoverage(
             ),
       )
     : /\bcocuk(?:lar|lara|larin)?\b/.test(normalize(message));
-  const seenTags = new Set<string>();
+  const tagCounts = new Map<string, number>();
   const supplements: EventRecord[] = [];
+  const maxPerTag = 2;
+  const maxSupplements = Math.min(8, limit);
   for (const event of ranked) {
     if (!requestedChildEvent && hasChildAudienceEvidence(event)) continue;
-    const tag = calmFormatTags(event).find((item) => !seenTags.has(item));
+    const tag = calmFormatTags(event).find(
+      (item) => (tagCounts.get(item) ?? 0) < maxPerTag,
+    );
     if (!tag) continue;
-    seenTags.add(tag);
+    tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
     supplements.push(event);
-    if (supplements.length === Math.min(4, limit)) break;
+    if (supplements.length === maxSupplements) break;
   }
   if (!supplements.length) return null;
   const supplementalIds = new Set(supplements.map(({ id }) => id));
@@ -348,7 +373,10 @@ function eligibleForContext(event: EventRecord, context: SearchContext) {
   });
 }
 
-function hasChildAudienceEvidence(event: EventRecord) {
+export function hasChildAudienceEvidence(event: EventRecord) {
+  if (event.labels?.audience === 'children') return true;
+  if (/\b(?:cocuk|kids?|children)\b/.test(normalize(event.sourceCategory ?? '')))
+    return true;
   const withoutNegatedChildClaims = [event.title, event.description]
     .map((value) =>
       normalize(value).replace(
@@ -358,16 +386,19 @@ function hasChildAudienceEvidence(event: EventRecord) {
     )
     .join(' ');
   return (
-    /\b(?:cocuk(?:lar|lara|larin)?\s+(?:icin|oyunu|tiyatrosu|muzikali|sirki|stand[ -]?up)|cocuklara\s+yonelik|(?:children|kids?)['’s]*\s+(?:show|theatre|theater|musical|circus|comedy)|(?:show|theatre|theater|musical|circus|comedy)\s+for\s+(?:children|kids?))\b/.test(
+    /\b(?:cocuk(?:lar|lara|larin)?\s+(?:icin|oyun[a-z]*|tiyatro[a-z]*|muzikal[a-z]*|sirk[a-z]*|gosteri[a-z]*|atolye[a-z]*|konser[a-z]*|etkinli[a-z]*|senli[a-z]*|festival[a-z]*|stand[ -]?up)|cocuklara\s+(?:yonelik|ozel)|cocuklar\s+ile\s+bulus[a-z]*|(?:anne|ebeveynli)\s*[–-]?\s*cocuk|kukla(?:li)?\s+(?:oyun|tiyatro|gosteri)[a-z]*|(?:children|kids?)['’s]*\s+(?:show|play|theatre|theater|musical|circus|comedy|workshop|concert)|(?:show|play|theatre|theater|musical|circus|comedy|workshop)\s+for\s+(?:children|kids?))\b/.test(
       withoutNegatedChildClaims,
     ) ||
     /\b\d{1,2}\s*[–-]\s*\d{1,2}\s*yas\b[^.!?\n]{0,40}\bcocuk(?:lar|lara|larin)?\b/.test(
       withoutNegatedChildClaims,
     ) ||
+    /\b(?:[1-5]\s*[–-]\s*(?:[4-9]|1[0-2])\s*yas|yas\s+grubu\s*:?\s*[1-9]\s*[–-]\s*(?:[4-9]|1[0-4])|[234]\s*yas\s*(?:ve\s*)?uzeri\s*(?:icin\s*uygun[a-z]*|cocuk[a-z]*))\b/.test(
+      withoutNegatedChildClaims,
+    ) ||
     /\bcocuk(?:lar|lara|larin)?\b[^.!?\n]{0,32}\b(?:aileleri|aileler)\b[^.!?\n]{0,16}\bicin\b/.test(
       withoutNegatedChildClaims,
     ) ||
-    /\b(?:merhaba\s+cocuklar|(?:cocuklar|minik\s+(?:seyirciler|izleyiciler))[^.!?\n]{0,64}(?:davet|bekliyor|bulusuyor|katil))\b/.test(
+    /\b(?:merhaba\s+cocuklar|minikler(?:e|le|\s+icin)|pedagog(?:\s+onayli)?|cocuk\s+akli|(?:cocuklar|minik\s+(?:seyirci|izleyici|kalpler|dostlar)[a-z]*)[^.!?\n]{0,64}(?:davet|bekliyor|bulusuyor|katil))\b/.test(
       withoutNegatedChildClaims,
     )
   );
@@ -413,6 +444,35 @@ function demoteChildDirectedPartnerResults(
   return [...adultOrUnspecified, ...childDirected];
 }
 
+/**
+ * Cheap, deterministic event-level signals computed strictly from existing
+ * catalog fields (no AI). Unknown fields stay neutral (0), never penalized.
+ * Returns a bounded [0, 1] tie-breaker so genuine lexical relevance always wins.
+ */
+export function eventSignalScore(
+  event: EventRecord,
+  venueCounts: Map<string, number>,
+): number {
+  let score = 0;
+  // Multi-provider or merged recurring offers indicate established listings.
+  const offerCount = event.offers?.length ?? 0;
+  const mergedCount = event.mergedIds?.length ?? 0;
+  if (offerCount > 1) score += 0.35;
+  else if (mergedCount > 1) score += 0.15;
+  // Completeness signals (missing values contribute 0, never negative).
+  const descLen = event.description.trim().length;
+  const titleLen = event.title.trim().length;
+  if (descLen > titleLen + 60) score += 0.25;
+  if (event.imageUrl.trim()) score += 0.15;
+  if (event.price !== null) score += 0.1;
+  const venueKey = normalize(event.venue);
+  if (venueKey) {
+    score += 0.05;
+    if ((venueCounts.get(venueKey) ?? 0) >= 5) score += 0.1;
+  }
+  return Math.min(1, score);
+}
+
 function rankedCandidates(
   events: EventRecord[],
   message: string,
@@ -445,19 +505,46 @@ function rankedCandidates(
     intent || resolved
       ? events
       : events.filter((event) => eligibleForContext(event, context));
+  let baseRanked: EventRecord[];
+  let hasLexicalSignal = false;
+  if (semantic) {
+    baseRanked = hybridRank(allowed, context.query, semantic, resolved?.excludedTerms);
+  } else if (resolved) {
+    const scored = bm25ScoreEvents(allowed, context.query, resolved.excludedTerms);
+    hasLexicalSignal = scored.some((item) => item.score > 0);
+    const venueCounts = new Map<string, number>();
+    if (resolved.order === 'none') {
+      for (const event of allowed) {
+        const key = normalize(event.venue);
+        if (key) venueCounts.set(key, (venueCounts.get(key) ?? 0) + 1);
+      }
+    }
+    baseRanked = scored
+      .map((item) => ({
+        event: item.event,
+        score:
+          item.score +
+          (resolved.order === 'none'
+            ? eventSignalScore(item.event, venueCounts) * 0.015
+            : 0),
+      }))
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          a.event.startsAt.localeCompare(b.event.startsAt) ||
+          a.event.id.localeCompare(b.event.id),
+      )
+      .map((item) => item.event);
+  } else {
+    baseRanked = rankEvents(allowed, context.query);
+  }
   return {
     context,
     allowed,
+    hasLexicalSignal,
     ranked: uniqueEvents(
       demoteChildDirectedPartnerResults(
-        applySoftPreferences(
-          semantic
-            ? hybridRank(allowed, context.query, semantic)
-            : resolved
-              ? bm25Rank(allowed, context.query)
-              : rankEvents(allowed, context.query),
-          resolved?.softPreferences,
-        ),
+        applySoftPreferences(baseRanked, resolved?.softPreferences),
         intent,
         resolved,
       ),
@@ -469,6 +556,7 @@ function rankedCandidates(
 function soonestProductionRepresentatives(
   events: EventRecord[],
   intent?: IntentState,
+  resolved?: ResolvedRetrievalContext,
 ) {
   return diverseEvents(
     uniqueEvents(
@@ -478,6 +566,7 @@ function soonestProductionRepresentatives(
             a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id),
         ),
         intent,
+        resolved,
       ),
       events.length,
     ),
@@ -547,7 +636,7 @@ export function shortlistEvents(
   resolved?: ResolvedRetrievalContext,
 ): EventRecord[] {
   if (limit <= 0) return [];
-  const { context, allowed, ranked } = rankedCandidates(
+  const { context, allowed, hasLexicalSignal, ranked } = rankedCandidates(
     events,
     message,
     history,
@@ -556,25 +645,27 @@ export function shortlistEvents(
     resolved,
   );
   const diverseRanked = diverseEvents(ranked, ranked.length);
-  const calmCoverage = semantic
-    ? calmMoodShortlistCoverage(
-        diverseRanked,
-        message,
-        context.history,
-        limit,
-        intent,
-        resolved,
-      )
-    : null;
+  const calmCoverage = calmMoodShortlistCoverage(
+    diverseRanked,
+    message,
+    context.history,
+    limit,
+    intent,
+    resolved,
+  );
   const relevanceCovered = calmCoverage ??
     (semantic && !resolved ? diverseRanked.slice(0, limit) : diverseRanked);
   if (resolved?.order === 'cheapest') {
     const cheapest = diverseEvents(
       uniqueEvents(
-        [...allowed].sort(
-          (a, b) =>
-            (a.price ?? Infinity) - (b.price ?? Infinity) ||
-            a.startsAt.localeCompare(b.startsAt),
+        demoteChildDirectedPartnerResults(
+          [...allowed].sort(
+            (a, b) =>
+              (a.price ?? Infinity) - (b.price ?? Infinity) ||
+              a.startsAt.localeCompare(b.startsAt),
+          ),
+          intent,
+          resolved,
         ),
         allowed.length,
       ),
@@ -590,14 +681,19 @@ export function shortlistEvents(
     intent?.preferences.order === 'soonest' ||
     resolved?.order === 'soonest'
   ) {
-    const chronological = soonestProductionRepresentatives(allowed, intent);
+    const chronological = soonestProductionRepresentatives(
+      allowed,
+      intent,
+      resolved,
+    );
     return interleaveSoonestCoverage(
       chronological,
       mapRelevanceToEarliest(relevanceCovered, chronological),
       limit,
     );
   }
-  if (semantic) return relevanceCovered.slice(0, limit);
+  if (semantic || calmCoverage || (resolved && hasLexicalSignal))
+    return relevanceCovered.slice(0, limit);
   const selected: EventRecord[] = [];
   const seenProductions = new Set<string>();
   const seenCategories = new Set<string>();
@@ -650,9 +746,10 @@ export function fallbackEvents(
     );
   return intent?.preferences.order === 'soonest' ||
     resolved?.order === 'soonest'
-    ? soonestProductionRepresentatives(candidates.allowed, intent).slice(
-        0,
-        limit,
-      )
+    ? soonestProductionRepresentatives(
+        candidates.allowed,
+        intent,
+        resolved,
+      ).slice(0, limit)
     : diverseEvents(candidates.ranked, limit);
 }

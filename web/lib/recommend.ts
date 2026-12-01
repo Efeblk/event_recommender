@@ -40,7 +40,7 @@ import {
   type PlanState,
 } from './plan-state.ts';
 import { evaluatePlan, validateSearchPlan } from './plan-evidence.ts';
-import { planRetrievalQuery } from './plan-query.ts';
+import { planExcludedTerms, planRetrievalQuery } from './plan-query.ts';
 import { softPreferencesFor } from './soft-preferences.ts';
 import { interpretSpanInput } from './span-interpreter.ts';
 import type { GeminiSlotConfig } from './gemini-slot-filler.ts';
@@ -623,6 +623,7 @@ async function recommendResolved(
           .flatMap((item) => positivePlanAtoms(item))
           .some((atom) => atom.kind === 'age' ||
             (atom.kind === 'companion' && atom.value === 'children')),
+        excludedTerms: planExcludedTerms(plan),
       }
     : undefined;
   let shortlist = shortlistEvents(

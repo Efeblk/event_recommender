@@ -108,6 +108,36 @@ export function planRetrievalQuery(plan: Plan): string {
   return [...new Set(concepts)].join(' ').slice(0, 1200);
 }
 
+function negatedTerms(condition: Condition, negated = false): string[] {
+  if (condition.type === 'not')
+    return negatedTerms(condition.child, !negated);
+  if (condition.type !== 'atom')
+    return condition.children.flatMap((child) => negatedTerms(child, negated));
+  if (!negated) return [];
+  const atom = condition.atom;
+  if (atom.kind === 'location') return [atom.name];
+  if (atom.kind === 'category') return [atom.value, categories[atom.value] ?? ''];
+  if (atom.kind === 'topic') return [atom.value];
+  if (atom.kind === 'experience') return [atom.value, experiences[atom.value] ?? ''];
+  return [];
+}
+
+/** Terms explicitly negated in the plan, used to prevent lexical boosting of excluded concepts. */
+export function planExcludedTerms(plan: Plan): string[] {
+  const positive = new Set(
+    [...positiveConcepts(plan.hard), ...plan.preferences.flatMap((item) => positiveConcepts(item))]
+      .flatMap((text) => text.toLowerCase().split(/\s+/u))
+      .filter(Boolean),
+  );
+  return [
+    ...new Set(
+      negatedTerms(plan.hard)
+        .filter(Boolean)
+        .filter((term) => !positive.has(term.toLowerCase())),
+    ),
+  ];
+}
+
 /** Complete constraint display; unlike retrieval text, this is never truncated. */
 export function planSummary(plan: Plan): {
   required: string[];
