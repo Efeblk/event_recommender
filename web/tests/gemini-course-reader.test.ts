@@ -42,7 +42,7 @@ void test('course slots become a checked hard plan', () => {
 });
 
 void test('unclear or invalid slots need input', () => {
-  assert.deepEqual(slotsToPlan({ maxPrice: 700 }, now), { status: 'needs_input', reason: 'budget_basis_required' });
+  assert.deepEqual(slotsToPlan({ maxPrice: 700, budgetBasis: 'group_total' }, now), { status: 'needs_input', reason: 'party_size_required' });
   assert.deepEqual(slotsToPlan({ dateFrom: '2026-10-20' }, now), { status: 'needs_input', reason: 'past_date' });
   assert.deepEqual(slotsToPlan({ places: ['Ankara'] }, now), { status: 'needs_input', reason: 'unknown_place' });
 });
