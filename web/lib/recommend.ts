@@ -43,6 +43,8 @@ import { evaluatePlan, validateSearchPlan } from './plan-evidence.ts';
 import { planRetrievalQuery } from './plan-query.ts';
 import { softPreferencesFor } from './soft-preferences.ts';
 import { interpretSpanInput } from './span-interpreter.ts';
+import type { GeminiSlotConfig } from './gemini-slot-filler.ts';
+import type { InputReader } from './interpreter-config.ts';
 import { isStandaloneInputReset } from './input-reset.ts';
 import { isAlternativesRequest, isStandaloneAlternativesRequest } from './intent.ts';
 import type { Atom, Condition, Plan } from '../parser/contract.ts';
@@ -200,7 +202,8 @@ export interface Dependencies {
     ) => Promise<string[]>;
   };
   inputInterpreter?: 'rules' | 'jev-v1' | 'span-v2';
-  inputReader?: 'fields' | 'v3';
+  inputReader?: InputReader;
+  geminiConfig?: GeminiSlotConfig | null;
   spanInterpret?: typeof interpretSpanInput;
   interpret?: typeof interpretInput;
   pinCatalog?: (now: Date) => Promise<PinnedRecommendationCatalog | null>;
@@ -910,7 +913,11 @@ async function recommendSpan(
           ? { revision: previous.revision, plan: previous.plan, evidence: [] }
           : null,
       },
-      { config: deps.config, reader: deps.inputReader ?? 'v3' },
+      {
+        config: deps.config,
+        geminiConfig: deps.geminiConfig,
+        reader: deps.inputReader ?? 'v3',
+      },
     );
   } catch {
     return {

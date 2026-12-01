@@ -339,6 +339,31 @@ checks still pass, and the per-request cost does not increase without approval.
 
 ## Status log
 
+- 2026-12-01: Gemini structured slot filler (`web/lib/gemini-slot-filler.ts`,
+  `INPUT_READER=gemini-slots`) wired as primary parser with automatic fallback
+  to Jev `reader-v3` on transient failures. Root-cause audit of the earlier
+  course-pipeline test showed `generationConfig` was omitted (default
+  `temperature: 1.0`, zero thinking) and `slotsToPlan` lacked `experience` and
+  `content` slots and mishandled neighborhood exclusions, `Levent`, and
+  in-progress season ranges. The clean slot filler uses `gemini-3.5-flash-lite`
+  with `temperature: 0`, `responseJsonSchema`, `thinkingLevel: 'low'`, a
+  21-day Istanbul calendar anchor, and deterministic v1 plan mapping.
+  Plan evaluation (`web/scripts/plan-eval.ts --reader gemini-slots`):
+  hard 48/60 (47/60 live before the deterministic `kids`-topic -> `children`
+  companion mapping, 48/60 on offline replay), 4 extra hard atoms (vs 8 for
+  `reader-v3`), 0 discarded clear requests, 0 wrong searches, 100% outcome
+  accuracy; golden 34/38 (`en03` and `en05` hit unbilled HTTP 503; `reader-v3`
+  also scores 34/38 on the same 38 cases with 3 extra hard atoms vs 2 for
+  `gemini-slots`). Cost: ~2.3k input and ~110-127 output tokens, about
+  $0.0010/request (~44% cheaper than `reader-v3` at ~$0.0018/request). Pure
+  API latency: p50 0.91-1.04 s, p95 1.29 s. A 12-case check at
+  `thinkingLevel: 'medium'` tripled cost ($0.00326/request) and latency
+  (3.10 s p50) with overthinking regressions, so `low` stays default.
+  Spend: 122 billed calls (+ 2 unbilled 503s), $0.150 of the approved $0.25.
+  Evidence: preserved locally under `web/work/plan-eval/`
+  (`gemini-slots-v1-*.json`, `gemini-slots-v1-ledger.jsonl`, and 122 cached
+  responses in `gemini-slots-v1-cache/`; `gcloud` auth expired before upload).
+
 - 2026-12-01: Gemini course pipeline experiment (follow-up to the slot reader
   test below, which ran Gemini inside reader v3's pipeline). This test used the
   course fork's own Gemini design: one `gemini-3.5-flash-lite` call with the
