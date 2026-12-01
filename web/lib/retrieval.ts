@@ -11,7 +11,7 @@ import {
   isFullPreferenceReset,
 } from './intent.ts';
 import type { Category } from './types.ts';
-import { hybridRank, type SemanticRanking } from './hybrid.ts';
+import { bm25Rank, hybridRank, type SemanticRanking } from './hybrid.ts';
 import { displayShowIdentity } from './event-merge.ts';
 import type { IntentState } from './input-state.ts';
 import { retrievalQuery } from './input-retrieval.ts';
@@ -397,12 +397,13 @@ function requestsChildAudience(intent: IntentState) {
 function demoteChildDirectedPartnerResults(
   ranked: EventRecord[],
   intent?: IntentState,
+  resolved?: ResolvedRetrievalContext,
 ) {
-  if (
-    intent?.preferences.companion !== 'partner' ||
-    requestsChildAudience(intent)
-  )
-    return ranked;
+  const demoteForResolved =
+    Boolean(resolved) && resolved?.childAudienceRequested === false;
+  const demoteForLegacy =
+    intent?.preferences.companion === 'partner' && !requestsChildAudience(intent);
+  if (!demoteForResolved && !demoteForLegacy) return ranked;
   const adultOrUnspecified: EventRecord[] = [];
   const childDirected: EventRecord[] = [];
   for (const event of ranked)
@@ -452,10 +453,13 @@ function rankedCandidates(
         applySoftPreferences(
           semantic
             ? hybridRank(allowed, context.query, semantic)
-            : rankEvents(allowed, context.query),
+            : resolved
+              ? bm25Rank(allowed, context.query)
+              : rankEvents(allowed, context.query),
           resolved?.softPreferences,
         ),
         intent,
+        resolved,
       ),
       allowed.length,
     ),

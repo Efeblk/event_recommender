@@ -339,6 +339,26 @@ checks still pass, and the per-request cost does not increase without approval.
 
 ## Status log
 
+- 2026-12-02: Local file catalog mode (`web/lib/local-catalog.node.ts`,
+  `CATALOG_BACKEND=local`), Gemini shortlist reranker
+  (`web/lib/gemini-ranker.ts`, `RANK_PROVIDER=auto|jev|gemini`), upgraded
+  no-vector BM25 retrieval (`web/lib/hybrid.ts`, title 3x, Turkish prefix
+  matching, bilingual stop-words, child-show demotion for non-child plans),
+  Gemini `searchKeywords` expansion, `needsRerank` gating, and a 30-min
+  in-memory parsed-plan LRU cache. Offline Recall@16 across the 36 labeled
+  golden queries rose from 0.576 to 0.658 with zero embeddings. End-to-end
+  10-query golden benchmark (2 factual + 8 hard mood/vibe/English) with
+  compact `{ s, f }` ranker arrays + boilerplate stripping + `needsRerank`
+  gate: 0 known `not_relevant` cards, 4/10 queries skipped Call 2 (~1.0 s),
+  ranker output dropped 74% (190 -> 50 tokens), total average cost dropped
+  38% from $0.00255 to $0.00157/search (~$0.00125/search when paired with Jev
+  reranking via `RANK_PROVIDER=auto`). Probed cheaper models:
+  `gemini-2.5-flash-lite` returned HTTP 404 (retired), `gemma-4-26b-a4b-it`
+  returned HTTP 503, and `gemini-3.1-flash-lite` (`low`) thought ~580 tokens
+  per call (3.8 s, $0.0017/call). Spend for checks: ~$0.042 (within the
+  approved $0.25 Gemini cap). Verification: 925/925 web tests, typecheck,
+  lint, Node build/smoke, and `test:deploy:gcp`.
+
 - 2026-12-01: Gemini structured slot filler (`web/lib/gemini-slot-filler.ts`,
   `INPUT_READER=gemini-slots`) wired as primary parser with automatic fallback
   to Jev `reader-v3` on transient failures. Root-cause audit of the earlier

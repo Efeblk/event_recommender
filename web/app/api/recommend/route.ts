@@ -11,10 +11,15 @@ import {
 } from '@/lib/store';
 import { jevConfigFrom, rankWithJev } from '@/lib/jev';
 import { geminiSlotConfigFrom } from '@/lib/gemini-slot-filler';
+import { rankWithGemini } from '@/lib/gemini-ranker';
 import { voyageConfigFrom } from '@/lib/voyage';
 import { sharedQueryEmbedder } from '@/lib/query-embedding';
 import { interpretSpanInput } from '@/lib/span-interpreter';
-import { inputInterpreterFrom, inputReaderFrom } from '@/lib/interpreter-config';
+import {
+  inputInterpreterFrom,
+  inputReaderFrom,
+  rankProviderFrom,
+} from '@/lib/interpreter-config';
 import { interpretInput } from '@/lib/input-interpreter';
 import { voyageVectorsFor } from '@/lib/voyage-index';
 import { catalogAllowsRecommendations } from '@/lib/catalog-readiness';
@@ -130,6 +135,7 @@ async function postWithinBudget(
       Boolean(config || geminiConfig),
     );
     const inputReader = inputReaderFrom(runtime(), Boolean(geminiConfig));
+    const rankProvider = rankProviderFrom(runtime());
     const embeddingConfig = voyageConfigFrom(runtime());
     const providerFetch = fetchWithSignal(requestSignal);
     const paid = Boolean(config || geminiConfig || embeddingConfig);
@@ -217,12 +223,17 @@ async function postWithinBudget(
         measured('rank', () =>
           rankWithJev(config, input, events, providerFetch),
         ),
+      geminiRank: (config, input, events) =>
+        measured('rank', () =>
+          rankWithGemini(config, input, events, providerFetch),
+        ),
       spanInterpret: async (input, options) =>
         (parsed = await measured('interpret', () =>
           interpretSpanInput(input, { ...options, fetcher: providerFetch }),
         )),
       inputInterpreter,
       inputReader,
+      rankProvider,
     });
     // Approved staging tests keep requests for parser evaluation; a failed
     // write never fails the search.
