@@ -939,7 +939,7 @@ export default function Home() {
             <div>
               <p>
                 Yalnızca o an gönderdiğin arama mesajı, öneri üretmek için AI
-                araması etkin olduğunda Google Gemini, TypeSafe AI ve Voyage
+                araması etkin olduğunda Google Gemini, Voyage AI ve TypeSafe
                 AI’a gönderilir. Etkinlik bilgileri de eşleştirme ve sıralama
                 için bu servislere gönderilebilir. Kart veya liste üzerindeki
                 beğeni geri bildirimleri yalnızca arama metni, çıkarılan plan ve
