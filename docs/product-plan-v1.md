@@ -1209,4 +1209,23 @@ checks still pass, and the per-request cost does not increase without approval.
   surfaced adult productions (`İçimizdeki Şeytan`, `Cyrano de Bergerac`,
   `Palto`) ahead of kids plays, and `tr10` replaced title-echo concerts with
   diverse Istanbul concerts. 933 web tests, typecheck, lint, `build:node` and
-  `test:smoke:node` passed. No paid calls.
+  `test:smoke:node` passed. No paid calls. Merged as
+  [PR 106](https://github.com/Efeblk/event_recommender/pull/106) (`97f9811`).
+- 2026-12-02: Full 40-query golden end-to-end audit on `97f9811`
+  (`web/work/golden-v1-new-stack.json`, `Tier-0` + `gemini-slots` + lexical
+  BM25/signals + `needsRerank` + compact Gemini ranker, no Voyage):
+  `$0.02900` total (`$0.00073`/search average), p50 946 ms / p95 2,580 ms API
+  latency, 0 duplicate cards, 0 wrong empties, 1 `not_relevant` card in top 10,
+  6 hard violations (5 on `en06`, 1 on `tr20`). On branch
+  `t3/parser-fixes-and-batch-labeler`: expanded Tier-0 pre-parser to 16/40 (40%)
+  at 100.0% precision (covering `tr02` `<N> tl altı` and `en06` `no more than`),
+  added `çocuk balesi` to `hasChildAudienceEvidence`, clarified systematic
+  `hard-v1` slot-filler rules (`bjk`/`kdkoy` aliases, `lecture`, `gece`/`gecesi`,
+  `bar`/`nightclub`/`kids` exclusions, `yetişkinlere uygun`, `show`), and added
+  batched Gemini event labeler (`web/lib/gemini-event-labeler.ts`, 25
+  events/call, `labelHash` cached). Live 50-event sample benchmark
+  (`web/work/batch-labeler-sample50.json`, 2 batches, 12.8 s) cost `$0.00881`
+  (`$0.000176`/event, ~$0.44 one-time for ~2,500 shows) and labeled 12/12
+  1-line kids musicals/shows as `children` and 5/5 adult plays/musicals as
+  `general`. 937 web tests, typecheck, lint, `build:node` and `test:smoke:node`
+  passed. Total session Gemini spend ~$0.230 of $0.25 cap.

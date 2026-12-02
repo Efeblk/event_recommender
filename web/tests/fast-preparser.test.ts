@@ -39,7 +39,7 @@ void test('tryFastPreparse has 100% precision on every claimed golden-v1 and har
       );
     }
     if (file.includes('golden-v1')) {
-      assert.ok(claimed >= 12, `Expected >=12 fast-preparse hits on golden-v1, got ${claimed}`);
+      assert.ok(claimed >= 16, `Expected >=16 fast-preparse hits on golden-v1, got ${claimed}`);
     }
   }
 });

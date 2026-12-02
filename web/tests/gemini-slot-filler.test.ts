@@ -422,3 +422,19 @@ void test('recommendRequest runs end-to-end with gemini-slots primary and falls 
   assert.equal(result.recommendations.length, 1);
   assert.equal(result.recommendations[0].event.id, 'ev-1');
 });
+
+void test('slotsToPlan resolves bjk and kdkoy chat abbreviations to canonical districts', () => {
+  const converted = slotsToPlan(
+    {
+      outcome: 'search',
+      places: [
+        { name: 'bjk', role: 'hard' },
+        { name: 'kdkoy', role: 'hard' },
+      ],
+    },
+    '2026-10-26',
+  );
+  assert.equal(converted.status, 'accepted');
+  assert.match(JSON.stringify(converted.plan.hard), /Beşiktaş/u);
+  assert.match(JSON.stringify(converted.plan.hard), /Kadıköy/u);
+});
