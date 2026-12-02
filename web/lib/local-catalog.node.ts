@@ -5,6 +5,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { labelHash, validLabels, type EventLabels } from './event-labels.ts';
 import {
   buildSearchCatalog,
   searchCatalogCandidates,
@@ -26,11 +27,55 @@ const RELATIVE_SNAPSHOT_PATHS = [
   'web/work/phase-one/artifact/collector/state/events.json',
   'web/data/events.json',
 ];
+const RELATIVE_LABELS_PATHS = [
+  'work/local-event-labels.json',
+  'data/event-labels.json',
+  'web/work/local-event-labels.json',
+  'web/data/event-labels.json',
+];
 
 export interface LocalCatalogEnv {
   DEPLOYMENT_ENV?: string;
   BIPLAN_LOCAL_EVENTS_PATH?: string;
+  BIPLAN_LOCAL_LABELS_PATH?: string;
   BIPLAN_LOCAL_ALLOW_STALE_SNAPSHOT?: string;
+}
+
+async function resolveOptionalLabelsFile(env: LocalCatalogEnv): Promise<string | null> {
+  const configured = env.BIPLAN_LOCAL_LABELS_PATH?.trim();
+  const rels = configured ? [configured] : RELATIVE_LABELS_PATHS;
+  for (const rel of rels) {
+    for (const root of CANDIDATE_ROOTS) {
+      const candidate = resolve(root, rel);
+      try {
+        await access(candidate);
+        return candidate;
+      } catch {
+        // Try next candidate.
+      }
+    }
+  }
+  return null;
+}
+
+async function loadLocalLabels(env: LocalCatalogEnv): Promise<Map<string, EventLabels>> {
+  const path = await resolveOptionalLabelsFile(env);
+  if (!path) return new Map();
+  try {
+    const raw = JSON.parse(await readFile(path, 'utf8')) as unknown;
+    const entries =
+      raw && typeof raw === 'object' && 'labels' in raw
+        ? (raw as { labels?: Record<string, unknown> }).labels
+        : (raw as Record<string, unknown>);
+    if (!entries || typeof entries !== 'object') return new Map();
+    const map = new Map<string, EventLabels>();
+    for (const [hash, value] of Object.entries(entries)) {
+      if (validLabels(value)) map.set(hash, value);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
 }
 
 async function resolveEventsFile(env: LocalCatalogEnv): Promise<string> {
@@ -109,6 +154,17 @@ export function createLocalStore(env: LocalCatalogEnv): HighLevelStore {
         ? upcoming.map((event) => ({ ...event, checkedAt: nowIso }))
         : upcoming;
       const catalog = buildSearchCatalog(prepared, now);
+      const localLabels = await loadLocalLabels(env);
+      if (localLabels.size > 0) {
+        for (const group of catalog.groups) {
+          for (const version of group.versions) {
+            for (const event of version.events) {
+              const found = localLabels.get(await labelHash(event));
+              if (found) event.labels = found;
+            }
+          }
+        }
+      }
       return {
         sourcePath,
         catalog,

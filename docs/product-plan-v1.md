@@ -1228,4 +1228,24 @@ checks still pass, and the per-request cost does not increase without approval.
   (`$0.000176`/event, ~$0.44 one-time for ~2,500 shows) and labeled 12/12
   1-line kids musicals/shows as `children` and 5/5 adult plays/musicals as
   `general`. 937 web tests, typecheck, lint, `build:node` and `test:smoke:node`
-  passed. Total session Gemini spend ~$0.230 of $0.25 cap.
+  passed. Total session Gemini spend ~$0.230 of $0.25 cap. Merged as
+  [PR 107](https://github.com/Efeblk/event_recommender/pull/107) (`9fd87cc`).
+- 2026-12-02: Re-scored all 60 `hard-v1` cases on `9fd87cc`
+  (`web/work/plan-eval/gemini-slots-v2-hard-v1.json`, `$0.05561`, p50 1,105 ms,
+  p95 2,214 ms): 47/59 (79.7%) excluding 1 transient HTTP 503 (`c02`), 0
+  `wrongSearches`, 0 `promotedPreferences`, 100% precision on `date` (33/33),
+  `location` (26/26), `age` (7/7), `companion` (8/8) and `topic` (6/6); 7/12
+  prior misses (`c15`, `c27`, `a02`, `a08`, `a14`, `a18`, `a20`) flipped to
+  pass. On branch `t3/local-event-labels-and-hard-eval`: wired optional cached
+  `EventLabels` loading into `web/lib/local-catalog.node.ts`
+  (`BIPLAN_LOCAL_LABELS_PATH` / `work/local-event-labels.json`), compacted
+  `web/lib/gemini-event-labeler.ts` schema, and added resumable CLI
+  `web/scripts/label-local-catalog.mjs`. Labeled 2,310 unique shows (77 batches
+  of 30, `$0.41806`, covering 100% of active post-Dec shows and 7,490/8,752 =
+  85.6% of Oct golden sessions; 295 `children`, 48 `family`, 89 `adult_only`,
+  1,878 `general`, 2,294 with `district`, 237 with `minAge`). Offline golden
+  audit with labels attached removed *Ho Ho Ho! Müzikali* from `tr06`, removed
+  *Yaza-Bilme Atölyesi* from `tr11`, expanded `tr20`/`en11` child matches from
+  84 to 765, and demoted labeled kids musicals on `tr23`. 938 web tests,
+  typecheck, lint, `build:node` and `test:smoke:node` passed. Combined approved
+  spend `$0.47367` of `$0.56` cap.
