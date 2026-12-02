@@ -652,6 +652,59 @@ button:focus-visible {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
+.card-feedback {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #65736a;
+}
+.list-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 13px;
+  color: #536158;
+}
+.feedback-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #65736a;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.feedback-btn:hover {
+  background: #edf1ea;
+  color: var(--ink);
+}
+.feedback-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.feedback-btn.is-active {
+  background: var(--green);
+  color: var(--white);
+  border-color: var(--green);
+}
 .ad-slot p {
   margin: 6px 0 0;
   font-size: 12px;

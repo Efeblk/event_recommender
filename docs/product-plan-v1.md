@@ -1248,4 +1248,19 @@ checks still pass, and the per-request cost does not increase without approval.
   *Yaza-Bilme Atölyesi* from `tr11`, expanded `tr20`/`en11` child matches from
   84 to 765, and demoted labeled kids musicals on `tr23`. 938 web tests,
   typecheck, lint, `build:node` and `test:smoke:node` passed. Combined approved
-  spend `$0.47367` of `$0.56` cap.
+  spend `$0.47367` of `$0.56` cap. Merged as
+  [PR 108](https://github.com/Efeblk/event_recommender/pull/108) (`30aca0e`).
+- 2026-12-03: Prepared staging and Phase 3 beta on branch
+  `t3/staging-gemini-labels-and-feedback`: upgraded `/api/admin/labels`
+  (`web/lib/event-label-index.ts`, `web/app/api/admin/labels/route.ts`) to use
+  batched Gemini event labeling (`25` events/call, same Firestore ledger and
+  GCS `saveEventLabels` snapshot) when `GEMINI_API_KEY` is configured, with Jev
+  fallback; added anonymous Phase 3 thumbs up/down feedback
+  (`web/lib/feedback.ts`, `web/app/api/feedback/route.ts`, `web/app/page.tsx`,
+  storing request text, parsed plan, returned record IDs and vote with no
+  personal data); added optional pinned `GCP_GEMINI_API_KEY_SECRET` and
+  `GCP_GEMINI_API_KEY_SECRET_VERSION` wiring in
+  `.github/workflows/gcp-staging.yml` (`INPUT_READER=gemini-slots`,
+  `RANK_PROVIDER=auto`). 942 web tests, typecheck, lint, 52 deploy-config
+  tests, `test:deploy:gcp`, `build:node` and `test:smoke:node` passed. No paid
+  calls.
