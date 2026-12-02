@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   buildBatchLabelRequest,
@@ -6,7 +9,8 @@ import {
   parseBatchLabelResponse,
 } from '../lib/gemini-event-labeler.ts';
 import { labelHash, validLabels } from '../lib/event-labels.ts';
-import type { EventRecord } from '../lib/types.ts';
+import { createLocalStore } from '../lib/local-catalog.node.ts';
+import { emptyFilters, type EventRecord } from '../lib/types.ts';
 
 const base: EventRecord = {
   id: 'ev-1',
@@ -157,4 +161,58 @@ void test('labelEventsBatchWithGemini deduplicates sibling sessions and reuses c
   assert.equal(result.labelsByEventId.get('s-2')?.audience, 'children');
   assert.equal(result.labelsByEventId.get('s-3')?.audience, 'general');
   assert.equal(result.labelsByEventId.get('s-3')?.minAge, 8);
+});
+
+void test('createLocalStore attaches valid cached EventLabels by labelHash', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'biplan-local-labels-'));
+  try {
+    const eventsPath = join(dir, 'events.json');
+    const labelsPath = join(dir, 'labels.json');
+    const now = new Date('2026-10-04T09:00:00.000Z');
+    const ev = { ...base, id: 'ev-local-1', checkedAt: now.toISOString() };
+    const hash = await labelHash(ev);
+    const label = parseBatchLabelResponse(
+      JSON.stringify({
+        items: [
+          {
+            i: 0,
+            aud: 'children',
+            cs: 1,
+            min: 3,
+            max: 10,
+            pl: 'istanbul',
+            dist: 'Kadıköy',
+            cat: 'Tiyatro',
+            ho: 0,
+            out: 0,
+            seat: 1,
+          },
+        ],
+      }),
+      [ev],
+    )[0];
+    writeFileSync(eventsPath, JSON.stringify({ events: [ev] }));
+    writeFileSync(
+      labelsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        labels: {
+          [hash]: label,
+          'bad-hash': { profile: 'invalid' },
+        },
+      }),
+    );
+
+    const store = createLocalStore({
+      BIPLAN_LOCAL_EVENTS_PATH: eventsPath,
+      BIPLAN_LOCAL_LABELS_PATH: labelsPath,
+    });
+    const candidates = await store.candidates(emptyFilters, now);
+    assert.equal(candidates.length, 1);
+    assert.equal(candidates[0].labels?.audience, 'children');
+    assert.equal(candidates[0].labels?.minAge, 3);
+    assert.equal(candidates[0].labels?.district, 'Kadıköy');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

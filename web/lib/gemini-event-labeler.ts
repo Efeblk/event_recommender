@@ -83,12 +83,12 @@ export const GEMINI_EVENT_LABEL_SCHEMA = {
           dist: {
             type: 'string',
             description:
-              'Canonical Istanbul district name if known from venue/address/district, else empty string "".',
+              'Canonical Istanbul district name if known from venue/address/district; omit if unknown.',
           },
           cat: {
             type: 'string',
             description:
-              'Canonical Bi Plan category (Konser, Tiyatro, Stand-up, Workshop, Sergi, Festival, Spor, Sinema, Söyleşi, Dans, Gösteri, Eğitim, Gezi, Müze, Diğer) or empty string "".',
+              'Canonical Bi Plan category (Konser, Tiyatro, Stand-up, Workshop, Sergi, Festival, Spor, Sinema, Söyleşi, Dans, Gösteri, Eğitim, Gezi, Müze, Diğer); omit if unknown.',
           },
           ho: {
             type: 'number',
@@ -107,10 +107,10 @@ export const GEMINI_EVENT_LABEL_SCHEMA = {
           ev: {
             type: 'string',
             description:
-              'Short source phrase (<=140 chars) supporting audience/age if stated, else "".',
+              'Short source phrase (<=80 chars) ONLY when an explicit age bound (min/max >= 0) or adult_only/children rule appears in description; omit otherwise.',
           },
         },
-        required: ['i', 'aud', 'cs', 'min', 'max', 'pl', 'dist', 'cat', 'ho', 'out', 'seat'],
+        required: ['i', 'aud', 'cs', 'min', 'max', 'pl', 'ho', 'out', 'seat'],
       },
     },
   },
