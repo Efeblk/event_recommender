@@ -49,12 +49,12 @@ function thisWeekendRange(referenceDate: string): { from: string; to: string } {
 
 /** Reject immediately if any complex/ambiguous/out-of-scope cue appears. */
 const DISQUALIFYING_PATTERNS: RegExp[] = [
-  // Negation, contrast, coordination
-  /\b(?:olmasin|olmayan|haric|disinda|disindaki|istemiyorum|degil|yok|ama|fakat|ancak|veya|yada|ya|no|not|without|except|exclude|excluding|but|however|or|nor)\b/u,
+  // Negation, contrast, coordination (allow "no more than <N>" / "not over <N>" budget phrases)
+  /\b(?:olmasin|olmayan|haric|disinda|disindaki|istemiyorum|degil|yok|ama|fakat|ancak|veya|yada|ya|no(?!\s+more\s+than\s+\d)|not(?!\s+over\s+\d)|without|except|exclude|excluding|but|however|or|nor)\b/u,
   // Optionality / approximation / vibe / subjective
   /\b(?:olabilir|tercihen|mumkunse|civari|civarin|yaklasik|gibi|vibe|vibes|ideally|preferably|around|maybe|approx|approximately|chill|calm|cozy|intimate|romantic|fun|hype|quiet|loud|sakin|samimi|romantik|eglenceli|huzurlu|kalabalik|sessiz|oturmali|seated|acik|outdoor|outdoors|open|tekerlekli|wheelchair|step|beginner|baslangic|kufur|profanity|cinsel|sexual)\b/u,
-  // Companions, ages, party sizes, group totals
-  /\b(?:cocuk|cocugum|cocuklar|cocuklarla|aile|ailece|ailemle|sevgili|sevgilim|arkadas|arkadaslar|partner|wife|husband|date|family|child|children|kid|kids|toddler|yas|yasinda|yasindaki|age|aged|year|years|kisi|kisiyiz|kisilik|people|person|persons|adult|adults|yetiskin|toplam|total|bilet|ticket|tickets|tek|solo|alone|iki|uc|dort|bes|alti|two|three|four|five|six)\b/u,
+  // Companions, ages, party sizes, group totals (allow "<N> tl alti" price ceiling)
+  /\b(?:cocuk|cocugum|cocuklar|cocuklarla|aile|ailece|ailemle|sevgili|sevgilim|arkadas|arkadaslar|partner|wife|husband|date|family|child|children|kid|kids|toddler|yas|yasinda|yasindaki|age|aged|year|years|kisi|kisiyiz|kisilik|people|person|persons|adult|adults|yetiskin|toplam|total|bilet|ticket|tickets|tek|solo|alone|iki|uc|dort|bes|(?<!(?:tl|lira|try)\s)alti|two|three|four|five|six)\b/u,
   // Foreign currencies & symbols
   /(?:\$|€|£|\b(?:usd|eur|gbp|dolar|dollar|dollars|euro|euros|sterlin|pound|pounds)\b)/u,
   // Clock times, multi-clause punctuation, out-of-scope words
@@ -339,7 +339,7 @@ export function tryFastPreparse(input: ParserInput): ParseResult | null {
   if (!budgetSet) {
     const lteMatch =
       consumeFirst(
-        /\b(?:en\s+fazla|maksimum|max|up\s+to|at\s+most|not\s+over)\s+(\d{1,6})(?:\s*(?:tl|lira|try))?\b/gu,
+        /\b(?:en\s+fazla|maksimum|max|up\s+to|at\s+most|not\s+over|no\s+more\s+than)\s+(\d{1,6})(?:\s*(?:tl|lira|try))?\b/gu,
       ) ??
       consumeFirst(
         /\b(\d{1,6})\s*(?:tl|lira|try)\s+(?:ve\s+alti|gecmesin|asmadan)\b/gu,

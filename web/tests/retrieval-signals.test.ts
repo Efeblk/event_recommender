@@ -137,6 +137,7 @@ void test('hasChildAudienceEvidence detects inflected Turkish child markers with
     make('k6', { title: 'Huhu Şov', description: 'Çocuk Aklı ile bilimsel gösteri.' }),
     make('k7', { title: 'Masal', sourceCategory: 'Çocuk Tiyatrosu', description: 'Sahne programı.' }),
     make('k8', { title: 'Dokulu Tuval Çalışması Yaş Grubu:5-9', description: 'Atölye.' }),
+    make('k9', { title: 'Uyuyan Güzel Çocuk Balesi', description: 'Klasik bale uyarlaması.' }),
   ];
   for (const ev of kidsCases) {
     assert.equal(hasChildAudienceEvidence(ev), true, `expected child evidence for ${ev.id}`);

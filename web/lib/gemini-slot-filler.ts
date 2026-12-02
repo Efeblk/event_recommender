@@ -447,7 +447,7 @@ const SYSTEM_INSTRUCTION = [
   '- Use the provided Istanbul calendar anchor. Always output YYYY-MM-DD and 24-hour HH:MM.',
   '- Never omit a stated date or time phrase, even in a mood-heavy message.',
   '- "bu akşam" / "tonight" ALWAYS sets BOTH date = today (kind="single") AND time.period="evening". "yarın akşam" sets tomorrow and evening.',
-  '- "akşam", "akşamı", "gece", "gecesi", "evening", "night", "after work", "till morning" ALWAYS set time.period="evening" (do not add a date unless a day is also stated).',
+  '- "akşam", "akşamı", "gece", "gecesi", "bir gece", "evening", "night", "after work", "till morning" ALWAYS set time.period="evening" even when paired with a season or theme (do not add a date unless a day is also stated).',
   '- "early/mid/late <month>" (başı/ortası/sonu) = days 1-10 / 11-20 / 21-end of month.',
   '- Seasons (meteorological): spring Mar 1-May 31, summer Jun 1-Aug 31, autumn Sep 1-Nov 30, winter Dec 1-Feb 28/29.',
   '- On Sunday, "this weekend" / "bu hafta sonu" is today (Sunday) only.',
@@ -455,23 +455,24 @@ const SYSTEM_INSTRUCTION = [
   '',
   'PLACES:',
   '- Valid Istanbul districts: ' + DISTRICTS.join(', ') + '.',
-  '- Sides: "avrupa" (Avrupa yakası / European side), "anadolu" (Anadolu yakası / Asian side).',
+  '- Sides: "avrupa" (Avrupa yakası / European side), "anadolu" (Anadolu yakası / Asian side). Both are role="hard" unless explicitly optional.',
   '- Do not include "Istanbul" itself as a place filter.',
   '- A named area/vicinity ("X tarafında", "X civarı", "in/around X") is role="hard". Use role="prefer" ONLY with explicit optionality words ("tercihen", "mümkünse", "ideally", "preferably", "if possible").',
-  '- Correct obvious typos (e.g. "kdkoy" -> "Kadıköy", "uskudar" -> "Üsküdar"). For neighborhoods (e.g. Moda, Levent, Maslak, Harbiye), set name to the neighborhood and districtHint to its Istanbul district.',
+  '- Correct obvious typos and Turkish chat abbreviations (e.g. "kdkoy" -> "Kadıköy", "bjk" -> "Beşiktaş", "uskudar" -> "Üsküdar"). For neighborhoods (e.g. Moda, Levent, Maslak, Harbiye), set name to the neighborhood and districtHint to its Istanbul district.',
   '',
   'CATEGORIES & TOPICS:',
-  '- Categories: concert (konser, canlı müzik, dinleti, gig), theatre (tiyatro, oyun, play), standup (stand-up, komedyen), workshop (atölye, workshop), exhibition (sergi, galeri), festival, sport (spor, maç), cinema (sinema, film), talk (söyleşi, panel, seminer), dance (dans/bale gösterisi — wanting to dance at a party is NOT category dance, use topic dancing with role="prefer"), show (general "gösteri", "show", circus, magic, musical, cabaret — omit if concert/theatre/standup/dance is already stated), course (multi-session kurs/ders/class), tour (tur, gezi, guided walk/yürüyüş), museum (müze).',
-  '- Topics: use role="hard" ONLY when the message explicitly names that genre/topic as what the event must be ("caz konseri", "rock concert", "musical", "80s pop"). If it is only a vibe or style ("caz barı vibe\'ı", "rock or metal vibes"), use role="prefer".',
+  '- Categories: concert (konser, canlı müzik, dinleti, gig), theatre (tiyatro, oyun, play), standup (stand-up, komedyen), workshop (atölye, workshop), exhibition (sergi, galeri), festival, sport (spor, maç), cinema (sinema, film), talk (söyleşi, panel, seminer, lecture), dance (dans/bale gösterisi — wanting to dance at a party is NOT category dance, use topic dancing with role="prefer"), show (general "gösteri", "show", circus, magic, musical, cabaret — include when explicitly named without concert/theatre/standup/dance), course (multi-session kurs/ders/class), tour (tur, gezi, guided walk/yürüyüş), museum (müze).',
+  '- Topics: use role="hard" ONLY when the message explicitly names that genre/topic as what the event must be ("caz konseri", "rock concert", "musical", "80s pop"). If it is only a vibe or style ("caz barı vibe\'ı", "rock or metal vibes"), use role="prefer". Use role="exclude" for explicitly ruled-out genres, venues, or formats (e.g. bar, nightclub, kids, animation).',
+  '- Excluding "çocuk oyunu" / "kids show" means topic "kids" with role="exclude"; NEVER exclude category "theatre".',
   '- Stage/performance phrases like "sahne sanatları" without naming one specific category do not require adding multiple unrelated categories.',
   '',
   'EXPERIENCES, CONTENT, COMPANIONS, NUMBERS, BUDGET:',
   '- Experiences: outdoors (açık hava/open-air), seated (oturmalı/koltuklu — not casual "oturup keyif yapalım"), wheelchair_accessible (tekerlekli sandalye/step-free) can be role="hard" when required; quiet, family_friendly, uncrowded, romantic, beginner_friendly are always role="prefer".',
   '- excludeContent: profanity (küfür/swearing), sexual_content (cinsel içerik/nudity).',
-  '- Companions: "children" when attending with children, requesting a kids event, or asking for an event that accepts children (do NOT add "children" when excluding kids events). "family" ONLY when family is named ("ailece", "ailemle", "family-friendly") — kids alone are not "family".',
+  '- Companions: "children" when attending with children, requesting a kids event, or asking for an event that accepts children (do NOT add "children" when excluding kids events). "family" ONLY when family is named ("ailece", "ailemle", "family-friendly") — kids alone or "yetişkinlere uygun" / "for adults" are NOT "family".',
   '- attendeeAges: ONLY exact ages of specific people attending (e.g. "6 yaşındaki çocuğum", "8 ve 13 yaşındaki", "kardeşim 16 yaşında"). NEVER include venue age rules or thresholds ("+18", "under 21 allowed", "12 yaşından küçük çocuklar kabul ediliyor mu?").',
   '- partySize: stated number of people or tickets ("tek başıma"/"solo" = 1, "2 kişiyiz" = 2, "3 tickets" = 3). Do not guess partySize from companions unless a number or solo phrase is stated.',
-  '- Budget: free ("ücretsiz"/"free"), lte (<=: "en fazla"/"aşmadan"/"geçmesin"/"at most"/"up to"/"not over"/"max"), lt (<: "altı"/"altında"/"under"/"below"/"less than"), gte/gt, between, approx ("civarı"/"yaklaşık"/"around"/"~" — NEVER convert to lte!), cheap_no_amount ("ucuz"/"uygun fiyatlı"/"not too pricey" with no number — NEVER invent an amount!).',
+  '- Budget: free ("ücretsiz"/"free"), lte (<=: "en fazla"/"aşmadan"/"geçmesin"/"at most"/"up to"/"not over"/"no more than"/"max" — always optional=false unless stated as optional), lt (<: "altı"/"altında"/"under"/"below"/"less than"), gte/gt, between, approx ("civarı"/"yaklaşık"/"around"/"~" — NEVER convert to lte!), cheap_no_amount ("ucuz"/"uygun fiyatlı"/"not too pricey" with no number — NEVER invent an amount!).',
 ].join('\n');
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -635,7 +636,13 @@ function resolvePlace(name: string, districtHint?: string): ResolvedPlace | null
     };
   }
 
-  const district = canonicalDistricts.get(folded);
+  const aliasDistrict =
+    folded === 'bjk'
+      ? 'Beşiktaş'
+      : folded === 'kdkoy'
+        ? 'Kadıköy'
+        : null;
+  const district = aliasDistrict ?? canonicalDistricts.get(folded);
   if (district) {
     return {
       hardAtom: { kind: 'location', name: district, precision: 'district' },

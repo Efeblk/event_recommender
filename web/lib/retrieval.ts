@@ -386,7 +386,7 @@ export function hasChildAudienceEvidence(event: EventRecord) {
     )
     .join(' ');
   return (
-    /\b(?:cocuk(?:lar|lara|larin)?\s+(?:icin|oyun[a-z]*|tiyatro[a-z]*|muzikal[a-z]*|sirk[a-z]*|gosteri[a-z]*|atolye[a-z]*|konser[a-z]*|etkinli[a-z]*|senli[a-z]*|festival[a-z]*|stand[ -]?up)|cocuklara\s+(?:yonelik|ozel)|cocuklar\s+ile\s+bulus[a-z]*|(?:anne|ebeveynli)\s*[–-]?\s*cocuk|kukla(?:li)?\s+(?:oyun|tiyatro|gosteri)[a-z]*|(?:children|kids?)['’s]*\s+(?:show|play|theatre|theater|musical|circus|comedy|workshop|concert)|(?:show|play|theatre|theater|musical|circus|comedy|workshop)\s+for\s+(?:children|kids?))\b/.test(
+    /\b(?:cocuk(?:lar|lara|larin)?\s+(?:icin|oyun[a-z]*|tiyatro[a-z]*|muzikal[a-z]*|bale[a-z]*|sirk[a-z]*|gosteri[a-z]*|atolye[a-z]*|konser[a-z]*|etkinli[a-z]*|senli[a-z]*|festival[a-z]*|stand[ -]?up)|cocuklara\s+(?:yonelik|ozel)|cocuklar\s+ile\s+bulus[a-z]*|(?:anne|ebeveynli)\s*[–-]?\s*cocuk|kukla(?:li)?\s+(?:oyun|tiyatro|gosteri)[a-z]*|(?:children|kids?)['’s]*\s+(?:show|play|theatre|theater|musical|ballet|circus|comedy|workshop|concert)|(?:show|play|theatre|theater|musical|ballet|circus|comedy|workshop)\s+for\s+(?:children|kids?))\b/.test(
       withoutNegatedChildClaims,
     ) ||
     /\b\d{1,2}\s*[–-]\s*\d{1,2}\s*yas\b[^.!?\n]{0,40}\bcocuk(?:lar|lara|larin)?\b/.test(
