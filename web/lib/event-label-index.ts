@@ -7,14 +7,21 @@
 import { withDeadline } from './deadline.ts';
 import type { JevConfig } from './jev.ts';
 import { buildLabelRequest, composeLabels, labelHash, unknownLabels, type EventLabels } from './event-labels.ts';
+import {
+  DEFAULT_LABEL_BATCH_SIZE,
+  labelEventsBatchWithGemini,
+} from './gemini-event-labeler.ts';
+import type { GeminiSlotConfig } from './gemini-slot-filler.ts';
 import type { ControlStore, HighLevelStore, Lease } from './storage-contract.ts';
 import type { EventRecord } from './types.ts';
 import type { JevResponse } from '../parser/parse-core.ts';
 
 const ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 const MAX_RESPONSE_BYTES = 200_000;
-/** Reserved tokens per call (input and output). The pilot used about 4,700. */
+/** Reserved tokens per single-event Jev call (input and output). */
 export const LABEL_TOKENS_PER_CALL = 9_000;
+/** Reserved tokens per 25-event Gemini batch call (~5.5k in + ~2.5k out). */
+export const GEMINI_LABEL_TOKENS_PER_BATCH = 12_000;
 export const labelIndexLimits = Object.freeze({
   maxCallsPerBatch: 48,
   maxTokenCap: 40_000_000,
@@ -230,6 +237,137 @@ export async function labelEventBatch(
     labeled: counts.labeled + saved.length,
     pending: remaining,
     outcome: stop ? ('bounded-stop' as const) : remaining ? ('partial' as const) : ('complete' as const),
+    ...(stop ? { reason: stop } : {}),
+  };
+}
+
+/**
+ * Batched collection-time event labeling using Gemini (25 unique events per
+ * API call). Shares the exact same durable ledger, lease, and GCS snapshot
+ * contract as Jev labeling while reducing cost by ~10x. Never auto-retries.
+ */
+export async function labelEventBatchWithGemini(
+  config: GeminiSlotConfig,
+  input: LabelIndexInput,
+  lease: Lease,
+  deps: Dependencies & { batchSize?: number },
+) {
+  input = parseLabelIndexInput(input);
+  if (lease.key !== 'label_index_lock') throw new Error('Wrong label lease');
+  if (!deps.store.saveEventLabels) throw new Error('Label storage is unavailable');
+  const now = deps.now ?? Date.now,
+    fetcher = deps.fetcher ?? fetch,
+    batchSize = Math.max(1, Math.min(30, deps.batchSize ?? DEFAULT_LABEL_BATCH_SIZE)),
+    started = now();
+  const ledgerPath = `biplan/${deps.namespace}/eventLabels/ledger`;
+  const { pending, counts } = await pendingDocuments(deps.store, new Date(now()));
+  const result = {
+    ...counts,
+    labeled: counts.labeled,
+    calls: 0,
+    saved: 0,
+    invalid: 0,
+    failed: 0,
+    usage: { inputTokens: 0, outputTokens: 0 },
+  };
+  if (!pending.length) return { ...result, outcome: 'complete' as const };
+  const maxEvents = input.maxCalls * batchSize;
+  const queue = pending.slice(0, maxEvents);
+  let stop: string | null = null;
+  const saved: { hash: string; labels: EventLabels }[] = [];
+
+  while (queue.length && !stop) {
+    if (now() - started > labelIndexLimits.timeBudgetMs) {
+      stop = 'time';
+      break;
+    }
+    if (lease.expiresAt <= now() + labelIndexLimits.callTimeoutMs + 15_000) {
+      stop = 'lease';
+      break;
+    }
+    const batch = queue.splice(0, batchSize);
+    const reserved = await deps.control.transaction(async (tx) => {
+      const ledger = (await tx.get<Ledger>(ledgerPath)) ?? {
+        calls: 0,
+        failedCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        chargedTokens: 0,
+        halted: false,
+        updatedAt: '',
+      };
+      if (ledger.halted && !input.resume) return 'halted' as const;
+      input.resume = false;
+      if (spent(ledger) + GEMINI_LABEL_TOKENS_PER_BATCH > input.tokenCap)
+        return 'budget' as const;
+      tx.set(ledgerPath, {
+        ...ledger,
+        halted: false,
+        calls: ledger.calls + 1,
+        chargedTokens: ledger.chargedTokens + GEMINI_LABEL_TOKENS_PER_BATCH,
+        updatedAt: new Date(now()).toISOString(),
+      });
+      return 'ok' as const;
+    });
+    if (reserved !== 'ok') {
+      stop = reserved;
+      break;
+    }
+
+    result.calls++;
+    let batchFailed = false;
+    let input_ = 0;
+    let output = 0;
+    try {
+      const batchResult = await labelEventsBatchWithGemini(
+        config,
+        batch.map(([, event]) => event),
+        { batchSize: batch.length, fetcher },
+      );
+      input_ = batchResult.usage.inputTokens;
+      output = batchResult.usage.outputTokens + batchResult.usage.thinkingTokens;
+      for (const [hash, event] of batch) {
+        const labels = batchResult.labelsByEventId.get(event.id) ?? unknownLabels();
+        if (labels.audience === 'unknown' && labels.place === 'unknown') result.invalid++;
+        saved.push({ hash, labels });
+      }
+    } catch {
+      batchFailed = true;
+      result.failed++;
+    }
+
+    result.usage.inputTokens += input_;
+    result.usage.outputTokens += output;
+    await deps.control.transaction(async (tx) => {
+      const ledger = (await tx.get<Ledger>(ledgerPath))!;
+      tx.set(ledgerPath, {
+        ...ledger,
+        failedCalls: ledger.failedCalls + (batchFailed ? 1 : 0),
+        inputTokens: ledger.inputTokens + input_,
+        outputTokens: ledger.outputTokens + output,
+        chargedTokens:
+          ledger.chargedTokens - (batchFailed ? 0 : GEMINI_LABEL_TOKENS_PER_BATCH),
+        halted: ledger.halted || batchFailed,
+        updatedAt: new Date(now()).toISOString(),
+      });
+    });
+    if (batchFailed) stop = 'provider';
+  }
+
+  if (saved.length) {
+    await deps.store.saveEventLabels(saved, lease);
+    result.saved = saved.length;
+  }
+  const remaining = counts.pending - saved.length;
+  return {
+    ...result,
+    labeled: counts.labeled + saved.length,
+    pending: remaining,
+    outcome: stop
+      ? ('bounded-stop' as const)
+      : remaining
+        ? ('partial' as const)
+        : ('complete' as const),
     ...(stop ? { reason: stop } : {}),
   };
 }

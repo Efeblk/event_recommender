@@ -153,6 +153,8 @@ jobs:
       GCP_TYPESAFE_API_KEY_SECRET_VERSION: ${{ vars.GCP_TYPESAFE_API_KEY_SECRET_VERSION }}
       GCP_VOYAGE_API_KEY_SECRET: ${{ vars.GCP_VOYAGE_API_KEY_SECRET }}
       GCP_VOYAGE_API_KEY_SECRET_VERSION: ${{ vars.GCP_VOYAGE_API_KEY_SECRET_VERSION }}
+      GCP_GEMINI_API_KEY_SECRET: ${{ vars.GCP_GEMINI_API_KEY_SECRET }}
+      GCP_GEMINI_API_KEY_SECRET_VERSION: ${{ vars.GCP_GEMINI_API_KEY_SECRET_VERSION }}
     steps:
       - name: Checkout reviewed revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -175,6 +177,10 @@ jobs:
           [[ "$GCP_RUNTIME_SERVICE_ACCOUNT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$ ]]
           for name in GCP_SYNC_TOKEN_SECRET GCP_TYPESAFE_API_KEY_SECRET GCP_VOYAGE_API_KEY_SECRET; do [[ "${!name}" =~ ^[A-Za-z][A-Za-z0-9_-]{0,254}$ ]] || exit 1; done
           for name in GCP_SYNC_TOKEN_SECRET_VERSION GCP_TYPESAFE_API_KEY_SECRET_VERSION GCP_VOYAGE_API_KEY_SECRET_VERSION; do [[ "${!name}" =~ ^[1-9][0-9]*$ ]] || exit 1; done
+          if [[ -n "${GCP_GEMINI_API_KEY_SECRET:-}" || -n "${GCP_GEMINI_API_KEY_SECRET_VERSION:-}" ]]; then
+            [[ "${GCP_GEMINI_API_KEY_SECRET:-}" =~ ^[A-Za-z][A-Za-z0-9_-]{0,254}$ ]] || exit 1
+            [[ "${GCP_GEMINI_API_KEY_SECRET_VERSION:-}" =~ ^[1-9][0-9]*$ ]] || exit 1
+          fi
       - name: Download reviewed candidate
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -228,9 +234,15 @@ jobs:
           IMAGE_REF: ${{ steps.image.outputs.ref }}
         run: |
           set -euo pipefail
+          ENV_VARS="BIPLAN_RUNTIME=node,BIPLAN_GCP_PROJECT=$GCP_PROJECT_ID,GCP_STORAGE_BUCKET=$GCP_COLLECTION_BUCKET,FIRESTORE_DATABASE=$GCP_FIRESTORE_DATABASE,DEPLOYMENT_ENV=staging,DEPLOYMENT_SHA=$EXPECTED_SHA,BIPLAN_CLIENT_IP_MODE=shared,BIPLAN_PREVIEW_TESTING=false,AI_DAILY_LIMIT=100,VOYAGE_DIMENSIONS=1024,INPUT_INTERPRETER=$INPUT_INTERPRETER"
+          SECRETS="SYNC_TOKEN=$GCP_SYNC_TOKEN_SECRET:$GCP_SYNC_TOKEN_SECRET_VERSION,TYPESAFE_API_KEY=$GCP_TYPESAFE_API_KEY_SECRET:$GCP_TYPESAFE_API_KEY_SECRET_VERSION,VOYAGE_API_KEY=$GCP_VOYAGE_API_KEY_SECRET:$GCP_VOYAGE_API_KEY_SECRET_VERSION"
+          if [[ -n "${GCP_GEMINI_API_KEY_SECRET:-}" ]]; then
+            ENV_VARS="$ENV_VARS,INPUT_READER=gemini-slots,RANK_PROVIDER=auto"
+            SECRETS="$SECRETS,GEMINI_API_KEY=$GCP_GEMINI_API_KEY_SECRET:$GCP_GEMINI_API_KEY_SECRET_VERSION"
+          fi
           gcloud run deploy "$GCP_CLOUD_RUN_SERVICE" --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --image "$IMAGE_REF" --service-account "$GCP_RUNTIME_SERVICE_ACCOUNT" --no-allow-unauthenticated --min-instances 0 --max-instances 1 --concurrency 32 --cpu 1 --cpu-throttling --no-cpu-boost --memory 2Gi --timeout 300 \
-            --set-env-vars "BIPLAN_RUNTIME=node,BIPLAN_GCP_PROJECT=$GCP_PROJECT_ID,GCP_STORAGE_BUCKET=$GCP_COLLECTION_BUCKET,FIRESTORE_DATABASE=$GCP_FIRESTORE_DATABASE,DEPLOYMENT_ENV=staging,DEPLOYMENT_SHA=$EXPECTED_SHA,BIPLAN_CLIENT_IP_MODE=shared,BIPLAN_PREVIEW_TESTING=false,AI_DAILY_LIMIT=100,VOYAGE_DIMENSIONS=1024,INPUT_INTERPRETER=$INPUT_INTERPRETER" \
-            --set-secrets "SYNC_TOKEN=$GCP_SYNC_TOKEN_SECRET:$GCP_SYNC_TOKEN_SECRET_VERSION,TYPESAFE_API_KEY=$GCP_TYPESAFE_API_KEY_SECRET:$GCP_TYPESAFE_API_KEY_SECRET_VERSION,VOYAGE_API_KEY=$GCP_VOYAGE_API_KEY_SECRET:$GCP_VOYAGE_API_KEY_SECRET_VERSION" --no-traffic --quiet
+            --set-env-vars "$ENV_VARS" \
+            --set-secrets "$SECRETS" --no-traffic --quiet
       - id: revision
         name: Resolve and verify deployed revision
         env:

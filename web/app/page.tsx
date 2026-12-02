@@ -19,6 +19,8 @@ import {
   MapPin,
   Search,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Ticket,
   X,
 } from 'lucide-react';
@@ -80,7 +82,15 @@ const sourceLinkLabel = (source: EventRecord['source']) =>
     : source === 'bubilet' || source === 'biletix'
       ? `${sourceName(source)}’te aç`
       : 'Bilet sitesinde aç';
-function EventCard({ event }: { event: EventRecord }) {
+function EventCard({
+  event,
+  vote,
+  onVote,
+}: {
+  event: EventRecord;
+  vote?: 'up' | 'down';
+  onVote?: (vote: 'up' | 'down') => void;
+}) {
   const [imageFailed, setImageFailed] = useState(false);
   const offers = event.offers ?? [];
   const hasMultipleOffers = offers.length > 1;
@@ -189,6 +199,31 @@ function EventCard({ event }: { event: EventRecord }) {
             </a>
           </div>
         )}
+        {onVote && (
+          <div className="card-feedback">
+            <span>{vote ? 'Geri bildirimin kaydedildi' : 'İlgili mi?'}</span>
+            <div className="feedback-buttons">
+              <button
+                type="button"
+                className={`feedback-btn${vote === 'up' ? ' is-active' : ''}`}
+                aria-label={`${event.title} faydalı`}
+                aria-pressed={vote === 'up'}
+                onClick={() => onVote('up')}
+              >
+                <ThumbsUp size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={`feedback-btn${vote === 'down' ? ' is-active' : ''}`}
+                aria-label={`${event.title} ilgisiz`}
+                aria-pressed={vote === 'down'}
+                onClick={() => onVote('down')}
+              >
+                <ThumbsDown size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </article>
   );
@@ -225,6 +260,8 @@ export default function Home() {
   const [message, setMessage] = useState('');
   const [lastRequest, setLastRequest] = useState('');
   const [result, setResult] = useState<SearchResult | null>(null);
+  const [listVote, setListVote] = useState<'up' | 'down' | null>(null);
+  const [cardVotes, setCardVotes] = useState<Record<string, 'up' | 'down'>>({});
   const filters = result?.filters ?? emptyFilters;
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -337,6 +374,33 @@ export default function Home() {
     textarea.current?.scrollIntoView({ block: 'center' });
   }
 
+  function submitFeedback(
+    target: 'list' | 'card',
+    vote: 'up' | 'down',
+    cardId?: string,
+  ) {
+    if (!result || !lastRequest.trim()) return;
+    if (target === 'list') {
+      if (listVote === vote) return;
+      setListVote(vote);
+    } else if (cardId) {
+      if (cardVotes[cardId] === vote) return;
+      setCardVotes((prev) => ({ ...prev, [cardId]: vote }));
+    }
+    void fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        vote,
+        target,
+        requestText: lastRequest,
+        plan: result.planState?.plan ?? null,
+        returnedIds: result.recommendations.map((item) => item.event.id),
+        ...(target === 'card' && cardId ? { cardId } : {}),
+      }),
+    }).catch(() => undefined);
+  }
+
   async function search(queryText = message, retryAttempt?: SearchAttempt) {
     if (searchBusy.current) return;
     const query = retryAttempt?.query ?? queryText.trim();
@@ -359,6 +423,8 @@ export default function Home() {
     searchBusy.current = true;
     setBusy(true);
     setResult(null);
+    setListVote(null);
+    setCardVotes({});
     setLastRequest(query);
     setSearchError('');
     setRateLimited(false);
@@ -448,6 +514,8 @@ export default function Home() {
     setMessage('');
     setLastRequest('');
     setResult(null);
+    setListVote(null);
+    setCardVotes({});
     setBusy(false);
     searchBusy.current = false;
     setEventsError('');
@@ -724,7 +792,14 @@ export default function Home() {
             <div className="events-grid">
               {result
                 ? result.recommendations.map((item) => (
-                    <EventCard key={item.event.id} event={item.event} />
+                    <EventCard
+                      key={item.event.id}
+                      event={item.event}
+                      vote={cardVotes[item.event.id]}
+                      onVote={(vote) =>
+                        submitFeedback('card', vote, item.event.id)
+                      }
+                    />
                   ))
                 : events
                     .slice(0, 6)
@@ -776,6 +851,33 @@ export default function Home() {
           )}
           {result?.recommendations.length ? (
             <div className="result-tools">
+              <div className="list-feedback">
+                <span>
+                  {listVote
+                    ? 'Geri bildirimin için teşekkürler.'
+                    : 'Bu sonuç listesi işine yaradı mı?'}
+                </span>
+                <div className="feedback-buttons">
+                  <button
+                    type="button"
+                    className={`feedback-btn${listVote === 'up' ? ' is-active' : ''}`}
+                    aria-label="Sonuç listesi faydalı"
+                    aria-pressed={listVote === 'up'}
+                    onClick={() => submitFeedback('list', 'up')}
+                  >
+                    <ThumbsUp size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`feedback-btn${listVote === 'down' ? ' is-active' : ''}`}
+                    aria-label="Sonuç listesi ilgisiz"
+                    aria-pressed={listVote === 'down'}
+                    onClick={() => submitFeedback('list', 'down')}
+                  >
+                    <ThumbsDown size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
               <Button variant="ghost" onClick={reset}>
                 Yeni arama
               </Button>
@@ -837,9 +939,11 @@ export default function Home() {
             <div>
               <p>
                 Yalnızca o an gönderdiğin arama mesajı, öneri üretmek için AI
-                araması etkin olduğunda Voyage AI ve TypeSafe AI’a gönderilir.
-                Etkinlik bilgileri de eşleştirme ve sıralama için bu servislere
-                gönderilebilir.
+                araması etkin olduğunda Google Gemini, TypeSafe AI ve Voyage
+                AI’a gönderilir. Etkinlik bilgileri de eşleştirme ve sıralama
+                için bu servislere gönderilebilir. Kart veya liste üzerindeki
+                beğeni geri bildirimleri yalnızca arama metni, çıkarılan plan ve
+                dönen etkinlik kimlikleriyle kaydedilir; kişisel veri saklanmaz.
               </p>
               <p>
                 Her arama bağımsızdır. Önceki isteklerin yeni aramaya eklenmez.

@@ -1,3 +1,5 @@
+import { appendFile, mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { env } from './runtime-env.node.ts';
 import { createGcpClients } from './gcp-clients.node.ts';
 import { createGcpStore } from './store.gcp.ts';
@@ -12,14 +14,21 @@ import { embeddingCacheKey, type EmbeddingConfig } from './providers.ts';
 import type { EventRecord } from './types.ts';
 import type { HighLevelStore } from './storage-contract.ts';
 import { indexAuditedBatch, type AuditedIndexInput } from './audited-index.ts';
-import { labelEventBatch, labelStatus, type LabelIndexInput } from './event-label-index.ts';
+import {
+  labelEventBatch,
+  labelEventBatchWithGemini,
+  labelStatus,
+  type LabelIndexInput,
+} from './event-label-index.ts';
 import type { JevConfig } from './jev.ts';
+import type { GeminiSlotConfig } from './gemini-slot-filler.ts';
 import { voyageConfigFrom, voyageCacheKey, type VoyageConfig } from './voyage.ts';
 import type { Lease } from './storage-contract.ts';
 import { createPostgresCatalog } from './postgres-catalog.node.ts';
 import { createPipelineCatalog } from './pipeline-catalog.node.ts';
 import { createLocalStore } from './local-catalog.node.ts';
 import { requestLogKey, type RequestLogEntry } from './request-log.ts';
+import { feedbackKey, type FeedbackEntry } from './feedback.ts';
 export type { RateLimitResult } from './rate-limit.ts';
 
 export function runtime() {
@@ -39,6 +48,17 @@ export async function logRequest(entry: RequestLogEntry) {
   if (env.CATALOG_BACKEND === 'local') return;
   const { blobs } = await storageClients();
   await blobs.putImmutable(requestLogKey(env.DEPLOYMENT_ENV ?? 'default', entry), JSON.stringify(entry));
+}
+/** Stores one anonymous beta feedback entry (GCS on staging, local JSONL in local dev). */
+export async function saveFeedback(entry: FeedbackEntry) {
+  if (env.CATALOG_BACKEND === 'local') {
+    const outPath = resolve(process.cwd(), 'work/local-feedback.jsonl');
+    await mkdir(dirname(outPath), { recursive: true });
+    await appendFile(outPath, `${JSON.stringify(entry)}\n`, 'utf8');
+    return;
+  }
+  const { blobs } = await storageClients();
+  await blobs.putImmutable(feedbackKey(env.DEPLOYMENT_ENV ?? 'default', entry), JSON.stringify(entry));
 }
 export async function pinRecommendationCatalog(now: Date) {
   return postgresCatalog()?.pin(now) ?? null;
@@ -102,6 +122,17 @@ export async function eventLabelIndex(
   lease: Lease,
 ) {
   return labelEventBatch(config, input, lease, {
+    control: (await storageClients()).control,
+    store: await store(),
+    namespace: env.DEPLOYMENT_ENV ?? '',
+  });
+}
+export async function eventLabelIndexGemini(
+  config: GeminiSlotConfig,
+  input: LabelIndexInput,
+  lease: Lease,
+) {
+  return labelEventBatchWithGemini(config, input, lease, {
     control: (await storageClients()).control,
     store: await store(),
     namespace: env.DEPLOYMENT_ENV ?? '',
