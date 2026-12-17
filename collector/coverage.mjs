@@ -206,9 +206,16 @@ function recoverableCoverageEntries(snapshot, state, validate, now) {
       const startsAt = Date.parse(event?.startsAt);
       return !Number.isFinite(startsAt) || startsAt >= current;
     });
-    if (recoverableEvents.some((event) => event?.url !== entry.url || event?.source !== entry.source ||
+    const seenIds = new Set();
+    if (recoverableEvents.some((event) => {
+      if (typeof event?.id === 'string' && event.id.length) {
+        if (seenIds.has(event.id)) return true;
+        seenIds.add(event.id);
+      }
+      return event?.url !== entry.url || event?.source !== entry.source ||
         !Number.isFinite(Date.parse(event.checkedAt)) || Date.parse(event.checkedAt) > checkpointAt + sequencingToleranceMs ||
-        Date.parse(event.checkedAt) > successAt + sequencingToleranceMs || validate(event).length)) continue;
+        Date.parse(event.checkedAt) > successAt + sequencingToleranceMs || validate(event).length;
+    })) continue;
     replacements.set(entry.url, {
       url: entry.url,
       source: entry.source,

@@ -217,6 +217,15 @@ test('published, malformed, and older cached pages are not pending publication',
   assert.deepEqual(unpublishedCoveragePages([newer], state, () => [], new Date('2026-09-28T11:00:00.000Z')), []);
   state.entries[0].events[0].source = 'wrong';
   assert.deepEqual(unpublishedCoveragePages([], state, () => [], new Date('2026-09-28T11:00:00.000Z')), []);
+  const dupUrl = 'https://a.test/dup';
+  addCoverageEntries(state, [{ url: dupUrl, source: 'a' }]);
+  recordCoverageAttempt(state, dupUrl, { success: true }, checkedAt);
+  checkpointCoverageEvents(state, dupUrl, [
+    { id: 'dup', url: dupUrl, source: 'a', checkedAt, startsAt: '2026-10-02T10:00:00.000Z' },
+    { id: 'dup', url: dupUrl, source: 'a', checkedAt, startsAt: '2026-10-02T10:00:00.000Z' },
+  ], checkedAt);
+  assert.deepEqual(unpublishedCoveragePages([], state, () => [], new Date('2026-09-28T11:00:00.000Z')), []);
+  assert.deepEqual(recoverCoverageEvents([], state, () => [], new Date('2026-09-28T11:00:00.000Z')), []);
 });
 
 test('pending retirement preserves its watermark independently of published event rows', () => {
