@@ -470,7 +470,7 @@ const SYSTEM_INSTRUCTION = [
   'EXPERIENCES, CONTENT, COMPANIONS, NUMBERS, BUDGET:',
   '- Experiences: outdoors (açık hava/open-air), seated (oturmalı/koltuklu — not casual "oturup keyif yapalım"), wheelchair_accessible (tekerlekli sandalye/step-free) can be role="hard" when required; quiet, family_friendly, uncrowded, romantic, beginner_friendly are always role="prefer".',
   '- excludeContent: profanity (küfür/swearing), sexual_content (cinsel içerik/nudity).',
-  '- Companions: "children" when attending with children, requesting a kids event, or asking for an event that accepts children (do NOT add "children" when excluding kids events). "family" ONLY when family is named ("ailece", "ailemle", "family-friendly") — kids alone or "yetişkinlere uygun" / "for adults" are NOT "family".',
+  '- Companions: "children" when attending with children, requesting a kids event, or asking for an event that accepts children (do NOT add "children" when excluding kids events). "family" ONLY when asking for a family-friendly or kids-included family outing ("ailece", "ailemle", "family-friendly") — NEVER for an adult relative alone ("65 yaşındaki annemle", "babamla"), kids alone, or "yetişkinlere uygun" / "for adults".',
   '- attendeeAges: ONLY exact ages of specific people attending (e.g. "4 yaşındaki oğlum" -> [4], "6 ve 9 yaşında" -> [6, 9], "kardeşim 16 yaşında" -> [16]). NEVER omit a stated attendee age, and NEVER include venue age rules or thresholds ("+18", "under 21 allowed", "12 yaşından küçük çocuklar kabul ediliyor mu?").',
   '- partySize: stated number of people or tickets ("tek başıma"/"solo" = 1, "2 kişiyiz" = 2, "3 tickets" = 3). Do not guess partySize from companions unless a number or solo phrase is stated.',
   '- Budget: free ("ücretsiz"/"free"), lte (<=: "en fazla"/"aşmadan"/"geçmesin"/"at most"/"up to"/"not over"/"no more than"/"max" — always optional=false unless stated as optional), lt (<: "altı"/"altında"/"under"/"below"/"less than"), gte/gt, between, approx ("civarı"/"yaklaşık"/"around"/"~" — NEVER convert to lte!), cheap_no_amount ("ucuz"/"uygun fiyatlı"/"not too pricey" with no number — NEVER invent an amount!).',
@@ -899,10 +899,15 @@ export function slotsToPlan(
   }
 
   // 9. Companions
+  const parsedAges = (slots.attendeeAges ?? []).map(Number);
+  const allAdultsOnly =
+    parsedAges.length > 0 && parsedAges.every((age) => Number.isInteger(age) && age >= 18);
   const companionSet = new Set(slots.companions ?? []);
   if (hardKidsTopic) companionSet.add('children');
   for (const value of companionSet) {
     if (!COMPANION_VALUES.includes(value)) continue;
+    // An adult-only relative outing (e.g. "65 yaşındaki annemle") is not a child-audience requirement.
+    if (value === 'family' && allAdultsOnly && !companionSet.has('children')) continue;
     const cond = atom({ kind: 'companion', value });
     if (value === 'children' || value === 'family') hard.push(cond);
     else preferences.push(cond);

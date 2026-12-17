@@ -439,3 +439,29 @@ void test('slotsToPlan resolves bjk and kdkoy chat abbreviations to canonical di
   assert.match(JSON.stringify(converted.plan.hard), /Beşiktaş/u);
   assert.match(JSON.stringify(converted.plan.hard), /Kadıköy/u);
 });
+
+void test('slotsToPlan drops hard family companion when only adult attendee ages are stated', () => {
+  const adultOnly = slotsToPlan(
+    {
+      outcome: 'search',
+      categories: [{ value: 'concert', role: 'hard' }],
+      companions: ['family'],
+      attendeeAges: [65],
+    },
+    '2026-12-18',
+  );
+  assert.equal(adultOnly.status, 'accepted');
+  assert.doesNotMatch(JSON.stringify(adultOnly.plan.hard), /"companion"/u);
+  assert.match(JSON.stringify(adultOnly.plan.hard), /"years":65/u);
+
+  const withChild = slotsToPlan(
+    {
+      outcome: 'search',
+      companions: ['family'],
+      attendeeAges: [8, 40],
+    },
+    '2026-12-18',
+  );
+  assert.equal(withChild.status, 'accepted');
+  assert.match(JSON.stringify(withChild.plan.hard), /"value":"family"/u);
+});
