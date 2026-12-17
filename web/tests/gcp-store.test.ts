@@ -1183,3 +1183,50 @@ await test('event labels are saved by label hash and attached to search candidat
   const [labeled] = await f.makeStore().candidates(emptyFilters);
   assert.equal(labeled.labels?.audience, 'children');
 });
+
+await test('checkpoint publication skips stale source heads and expired events', async () => {
+  const f = fixture();
+  const sync = await syncLease(f.store);
+  const staleBubilet = event('stale-bubilet', {
+    url: 'https://www.bubilet.com.tr/istanbul/etkinlik/stale-bubilet',
+    source: 'bubilet',
+    checkedAt: new Date(instant).toISOString(),
+    startsAt: new Date(instant + 200 * 3600000).toISOString(),
+  });
+  await f.store.importPages([page(staleBubilet)], sync);
+  await f.store.publishCheckpoint(report(), sync);
+  // Advance past the 72-hour freshness window; staleBubilet is no longer fresh.
+  f.advance(80 * 3600000);
+  const nextSync = await syncLease(f.store);
+  const freshNow = instant + 80 * 3600000;
+  const expiredSession = event('expired-session', {
+    url: 'https://biletinial.com/tr-tr/muzik/fresh-show',
+    source: 'biletinial',
+    checkedAt: new Date(freshNow).toISOString(),
+    startsAt: new Date(freshNow - 3600000).toISOString(),
+  });
+  const activeSession = event('active-session', {
+    url: 'https://biletinial.com/tr-tr/muzik/fresh-show',
+    source: 'biletinial',
+    checkedAt: new Date(freshNow).toISOString(),
+    startsAt: new Date(freshNow + 48 * 3600000).toISOString(),
+  });
+  await f.store.importPages(
+    [{ url: activeSession.url, events: [expiredSession, activeSession] }],
+    nextSync,
+  );
+  const readsBefore = f.blobs.reads;
+  const nextPointer = await f.store.publishCheckpoint(report(80 * 3600000), nextSync);
+  // Only the 1 fresh source head blob should be read (staleBubilet skipped before GCS read).
+  assert.equal(f.blobs.reads - readsBefore, 1);
+  assert.equal(nextPointer.events, 1);
+  const saved = JSON.parse((await f.store.readCheckpoint())!) as { events: EventRecord[] };
+  assert.deepEqual(
+    saved.events.map((e) => e.id),
+    ['active-session'],
+  );
+  const attempt = await latestPublication(f.store);
+  assert.equal(attempt?.sourcesTotal, 1);
+  assert.equal(attempt?.sourcesRead, 1);
+  assert.equal((await f.store.catalogStatus()).eligible, 1);
+});

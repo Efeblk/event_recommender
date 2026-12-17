@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "collect": "node --experimental-strip-types run.mjs",
+    "collect:bubilet:staging": "node collect-local-bubilet.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "identity:audit": "node --experimental-strip-types identity/audit.ts --split=heldout",
     "pipeline": "node --experimental-strip-types jobs/run.mjs",

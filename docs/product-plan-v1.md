@@ -1264,3 +1264,39 @@ checks still pass, and the per-request cost does not increase without approval.
   `RANK_PROVIDER=auto`). 942 web tests, typecheck, lint, 52 deploy-config
   tests, `test:deploy:gcp`, `build:node` and `test:smoke:node` passed. No paid
   calls.
+- 2026-12-17: Go-live check. v1 is not ready. Phase 2, the Phase 1R live test
+  and Phase 3 are open. Scheduled collection is off
+  (`Collect GCP staging event data` is `disabled_manually`; last run
+  [42517784201](https://github.com/Efeblk/event_recommender/actions/runs/42517784201)
+  on 2026-11-08). The staging deploy of `42f564a`
+  ([47365411693](https://github.com/Efeblk/event_recommender/actions/runs/47365411693))
+  waits at the `gcp-staging` gate since 2026-12-04.
+  Cause of the collection failures: since about 2026-10-31, Bubilet returns
+  HTTP 403 to datacenter IP addresses for all paths, including `robots.txt`,
+  detail pages and `platform.api.bubilet.com.tr`. The block is in Cloudflare.
+  `robots.txt` allows our user agent. Evidence: collection
+  [42507558807](https://github.com/Efeblk/event_recommender/actions/runs/42507558807)
+  had 588x `http_403`, Bubilet 0 of 588 attempts verified and
+  `missingSources: ["bubilet"]`. Bubilet refreshed pages fell from 1,374
+  ([40744630366](https://github.com/Efeblk/event_recommender/actions/runs/40744630366),
+  2026-10-28) to 445 (41174467413) and to 0 (41223743515, 2026-10-31).
+  `web/lib/operations.ts` then reports `source_absence`, `/api/ready` returns
+  503 and the monitor fails. Eligible events fell from about 8,700 to about
+  6,300. Biletinial and Biletix work. A manual check on 2026-12-17 with the
+  collector user agent got 200 from a home IP address and 403 from Google
+  Cloud Shell for all three Bubilet URLs. Moving collection to GCP does not
+  fix the block. Do not use proxies or a changed identity to bypass it.
+  Options: remove Bubilet from the collected sources until Bubilet gives
+  access, ask Bubilet for an IP allow list or API access, or collect Bubilet
+  from a home IP. User decisions on 2026-12-17: collect Bubilet from home
+  while GitHub Actions collects `biletinial,biletix`; approved $1.50
+  Gemini/Jev budget for staging R4 labeling and the Phase 1R 60-request live
+  test (Voyage stays on free plan); selected invite-link access for Phase 3
+  private beta (staging remains private until explicit launch approval).
+  Found second readiness blocker in `web/lib/store.gcp.ts`: `publishCheckpoint`
+  included stale (>72 h) Firestore source heads and expired sessions in
+  `checkpoint.events`, causing `major_catalog_drop` (`6,120 * 2 < 12,956` on
+  2026-11-08) and risking the 20,000-event checkpoint limit. Fixed checkpoint
+  pruning in `web/lib/store.gcp.ts`, defaulted `gcp-collector.yml` to
+  `GCP_STAGING_COLLECTION_SOURCES || 'biletinial,biletix'`, and added
+  `collector/collect-local-bubilet.mjs`.
