@@ -54,7 +54,12 @@ type EventsResponse = {
 type SearchAttempt = {
   query: string;
 };
-type SiteConfig = { donationUrl: string | null; requestLog?: boolean };
+type SiteConfig = {
+  donationUrl: string | null;
+  requestLog?: boolean;
+  inviteRequired?: boolean;
+  inviteAuthorized?: boolean;
+};
 const formatShortDate = (date: string) =>
   new Intl.DateTimeFormat('tr-TR', {
     timeZone: 'Europe/Istanbul',
@@ -282,6 +287,11 @@ export default function Home() {
     useState<SearchAttempt | null>(null);
   const [donationUrl, setDonationUrl] = useState<string | null>(null);
   const [requestLog, setRequestLog] = useState(false);
+  const [inviteRequired, setInviteRequired] = useState(false);
+  const [inviteAuthorized, setInviteAuthorized] = useState(true);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState('');
   const controller = useRef<AbortController | null>(null);
   const eventsController = useRef<AbortController | null>(null);
   const searchGeneration = useRef(0);
@@ -329,6 +339,12 @@ export default function Home() {
     setEventsLoadFailed(false);
     try {
       const response = await fetch('/api/events', { signal: abort.signal });
+      if (response.status === 401) {
+        setInviteRequired(true);
+        setInviteAuthorized(false);
+        setEventsError('');
+        return;
+      }
       if (!response.ok) throw new Error();
       applyEvents((await response.json()) as EventsResponse);
       setEventsError('');
@@ -355,14 +371,100 @@ export default function Home() {
       controller.current?.abort();
     };
   }, []);
+  async function submitInviteCode(codeToSubmit: string) {
+    const trimmed = codeToSubmit.trim();
+    if (!trimmed || inviteBusy) return;
+    setInviteBusy(true);
+    setInviteError('');
+    try {
+      const response = await fetch('/api/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: trimmed }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!response.ok || !body?.ok) {
+        setInviteError(
+          body?.error ?? 'Davet kodu geçersiz. Lütfen tekrar dene.',
+        );
+        return;
+      }
+      setInviteAuthorized(true);
+      setInviteCodeInput('');
+      setInviteError('');
+      void loadEvents();
+    } catch {
+      setInviteError('Bağlantı hatası. Lütfen tekrar dene.');
+    } finally {
+      setInviteBusy(false);
+    }
+  }
   useEffect(() => {
     const abort = new AbortController();
+    const params = new URLSearchParams(window.location.search);
+    const urlInvite = params.get('invite');
+    const urlInviteError = params.get('invite_error');
+    if (urlInviteError) {
+      params.delete('invite_error');
+      const cleaned = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        cleaned ? `${window.location.pathname}?${cleaned}` : window.location.pathname,
+      );
+    }
     void fetch('/api/site', { signal: abort.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const data = (await response.json()) as SiteConfig;
         setDonationUrl(data.donationUrl);
         setRequestLog(data.requestLog === true);
+        const required = data.inviteRequired === true;
+        const authorized = required ? data.inviteAuthorized === true : true;
+        setInviteRequired(required);
+        setInviteAuthorized(authorized);
+        if (urlInviteError && required && !authorized) {
+          setInviteError('Davet bağlantısı geçersiz. Lütfen doğru kodu gir.');
+        }
+        if (required && !authorized && urlInvite) {
+          params.delete('invite');
+          const cleaned = params.toString();
+          window.history.replaceState(
+            null,
+            '',
+            cleaned
+              ? `${window.location.pathname}?${cleaned}`
+              : window.location.pathname,
+          );
+          const unlockRes = await fetch('/api/invite', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: urlInvite.trim() }),
+            signal: abort.signal,
+          });
+          if (unlockRes.ok) {
+            setInviteAuthorized(true);
+            setInviteError('');
+            void fetch('/api/events', { signal: abort.signal })
+              .then(async (evRes) => {
+                if (!evRes.ok) return;
+                const evData = (await evRes.json()) as EventsResponse;
+                setEvents(evData.events);
+                setTotal(evData.total);
+                setAiEnabled(evData.aiEnabled);
+                setCatalog(evData.catalog ?? null);
+                setEventsError('');
+              })
+              .catch(() => undefined);
+          } else {
+            setInviteError(
+              'Davet bağlantısı geçersiz. Lütfen doğru kodu gir.',
+            );
+          }
+        }
       })
       .catch(() => undefined);
     return () => abort.abort();
@@ -553,6 +655,64 @@ export default function Home() {
         </div>
       </header>
       <main>
+        {inviteRequired && !inviteAuthorized ? (
+          <section className="hero" aria-labelledby="invite-title">
+            <div className="hero-copy">
+              <p className="kicker">
+                <span /> Özel beta
+              </p>
+              <h1 id="invite-title">
+                Bi’ Plan <em>davetiyeli</em> erişim
+              </h1>
+              <p className="hero-intro">
+                Bu sürüm şu an yalnızca davet bağlantısına veya davet koduna
+                sahip test kullanıcılarına açık. / This private beta requires an
+                invite link or access code.
+              </p>
+              <div className="chat-panel">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitInviteCode(inviteCodeInput);
+                  }}
+                >
+                  <label className="sr-only" htmlFor="beta-invite-code">
+                    Davet kodu
+                  </label>
+                  <input
+                    id="beta-invite-code"
+                    type="password"
+                    autoComplete="off"
+                    value={inviteCodeInput}
+                    onChange={(e) => setInviteCodeInput(e.target.value)}
+                    placeholder="Davet kodunu gir…"
+                    style={{
+                      width: '100%',
+                      background: 'transparent',
+                      border: 'none',
+                      outline: 'none',
+                      padding: '12px 14px',
+                      fontSize: '1rem',
+                    }}
+                  />
+                  <div className="chat-actions">
+                    <span>
+                      {inviteError ||
+                        'Kişisel veri saklanmaz; yalnızca tarayıcı oturumu açılır.'}
+                    </span>
+                    <Button
+                      type="submit"
+                      disabled={!hydrated || inviteBusy || !inviteCodeInput.trim()}
+                    >
+                      {inviteBusy ? 'Kontrol ediliyor…' : 'Giriş yap'}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+        ) : (
+        <>
         <section className="hero" id="plan" aria-labelledby="hero-title">
           <div className="hero-copy">
             <p className="kicker">
@@ -923,6 +1083,8 @@ export default function Home() {
         >
           <span>Reklam alanı</span>
         </aside>
+        </>
+        )}
       </main>
       <footer>
         <div className="brand">

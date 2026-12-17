@@ -35,6 +35,10 @@ import {
   fetchWithSignal,
   withDeadline,
 } from '@/lib/deadline';
+import {
+  hasValidInviteAccess,
+  inviteDeniedResponse,
+} from '@/lib/invite-access';
 const MAX_REQUEST_BYTES = 24_000;
 const REQUEST_BODY_TIMEOUT_MS = 5_000;
 const REQUEST_BUDGET_MS = 35_000;
@@ -61,6 +65,7 @@ function limited(result: RateLimitResult) {
   );
 }
 export async function POST(request: Request) {
+  if (!hasValidInviteAccess(request, runtime())) return inviteDeniedResponse();
   const started = performance.now();
   try {
     // Vinext's Node adapter does not currently surface incoming disconnects on

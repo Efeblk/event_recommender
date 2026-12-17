@@ -4,7 +4,12 @@ import { candidates, catalogStatus, runtime, pinRecommendationCatalog } from '@/
 import { emptyFilters } from '@/lib/types';
 import { uniqueEvents } from '@/lib/search';
 import { publicEventRecord } from '@/lib/catalog';
-export async function GET() {
+import {
+  hasValidInviteAccess,
+  inviteDeniedResponse,
+} from '@/lib/invite-access';
+export async function GET(request: Request) {
+  if (!hasValidInviteAccess(request, runtime())) return inviteDeniedResponse();
   try {
     const pinned = await pinRecommendationCatalog(new Date());
     const [events, catalog] = await Promise.all([

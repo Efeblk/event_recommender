@@ -12,11 +12,16 @@ import {
   RequestBodyTooLargeError,
 } from '@/lib/request-body';
 import { DeadlineExceededError, withDeadline } from '@/lib/deadline';
+import {
+  hasValidInviteAccess,
+  inviteDeniedResponse,
+} from '@/lib/invite-access';
 
 const MAX_FEEDBACK_BYTES = 16_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export async function POST(request: Request) {
+  if (!hasValidInviteAccess(request, runtime())) return inviteDeniedResponse();
   try {
     return await withDeadline(
       REQUEST_TIMEOUT_MS,
