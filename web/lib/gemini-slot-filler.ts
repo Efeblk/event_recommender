@@ -169,6 +169,7 @@ export interface GeminiSlotExtraction {
     from?: string;
     to?: string;
     dates?: string[];
+    excludeDates?: string[];
     optional?: boolean;
   };
   time?: {
@@ -253,6 +254,11 @@ export const GEMINI_SLOT_SCHEMA = {
           type: 'array',
           items: { type: 'string' },
           description: 'YYYY-MM-DD list for kind="alternatives" (e.g. Tuesday or Thursday).',
+        },
+        excludeDates: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Excluded YYYY-MM-DD dates ("except Monday", "pazartesi hariç").',
         },
         optional: {
           type: 'boolean',
@@ -452,7 +458,8 @@ const SYSTEM_INSTRUCTION = [
   '- "early/mid/late <month>" (başı/ortası/sonu) = days 1-10 / 11-20 / 21-end of month.',
   '- Seasons (meteorological): spring Mar 1-May 31, summer Jun 1-Aug 31, autumn Sep 1-Nov 30, winter Dec 1-Feb 28/29.',
   '- On Sunday, "this weekend" / "bu hafta sonu" is today (Sunday) only.',
-  '- Two separate days ("Tuesday or Thursday") -> date.kind="alternatives".',
+  '- "hafta içi" / "a weekday" / "weekdays" -> date.kind="range" for upcoming Mon-Fri (remaining this week if Mon-Thu, else next week Mon-Fri); never decline.',
+  '- Two separate days ("Tuesday or Thursday") -> date.kind="alternatives". Excluded days ("pazartesi hariç", "except Monday") -> date.excludeDates.',
   '',
   'PLACES:',
   '- Valid Istanbul districts: ' + DISTRICTS.join(', ') + '.',
@@ -715,13 +722,18 @@ export function slotsToPlan(
   // 1. Date
   if (slots.date) {
     const { kind, optional } = slots.date;
+    const excludedDays = new Set(
+      (slots.date.excludeDates ?? []).filter((d) => validCalendarDate(d)),
+    );
     if (kind === 'single') {
       const day = slots.date.from ?? slots.date.to;
       if (!day || !validCalendarDate(day)) {
         return { status: 'decline', reason: 'unreadable date' };
       }
       if (day < referenceDate) return { status: 'decline', reason: 'past date' };
-      if (day > maxDate) return { status: 'decline', reason: 'unreadable date' };
+      if (day > maxDate || excludedDays.has(day)) {
+        return { status: 'decline', reason: 'unreadable date' };
+      }
       add(atom({ kind: 'date', from: day, to: day }), optional);
     } else if (kind === 'range') {
       const rawFrom = slots.date.from ?? slots.date.to;
@@ -734,9 +746,35 @@ export function slotsToPlan(
       if (rawFrom > maxDate) return { status: 'decline', reason: 'unreadable date' };
       const from = rawFrom < referenceDate ? referenceDate : rawFrom;
       const to = rawTo > maxDate ? maxDate : rawTo;
-      add(atom({ kind: 'date', from, to }), optional);
+      const relevantExcluded = [...excludedDays]
+        .filter((d) => d >= from && d <= to)
+        .sort();
+      if (relevantExcluded.length === 0) {
+        add(atom({ kind: 'date', from, to }), optional);
+      } else {
+        const segments: Array<{ from: string; to: string }> = [];
+        let cursor = from;
+        for (const excluded of relevantExcluded) {
+          if (cursor < excluded) {
+            segments.push({ from: cursor, to: addDaysIso(excluded, -1) });
+          }
+          cursor = addDaysIso(excluded, 1);
+        }
+        if (cursor <= to) {
+          segments.push({ from: cursor, to });
+        }
+        if (segments.length === 0) {
+          return { status: 'decline', reason: 'unreadable date' };
+        }
+        add(
+          any(segments.map((seg) => atom({ kind: 'date', from: seg.from, to: seg.to }))),
+          optional,
+        );
+      }
     } else if (kind === 'alternatives') {
-      const days = [...new Set(slots.date.dates ?? [])].sort();
+      const days = [...new Set(slots.date.dates ?? [])]
+        .filter((d) => !excludedDays.has(d))
+        .sort();
       if (days.length === 0 || days.some((d) => !validCalendarDate(d))) {
         return { status: 'decline', reason: 'unreadable date' };
       }
