@@ -118,7 +118,7 @@ const result = (status: PlanEvidenceStatus, evidence: string[] = []) => ({
 });
 /** Collection-time labels (R4) need this probability to support a format. */
 const LABEL_SUPPORT = 0.7;
-const CHILD_SUITABLE = 0.65;
+const CHILD_SUITABLE = 0.8;
 const CHILD_UNSUITABLE = 0.25;
 const labelEvidence = (...texts: Array<string | undefined>) =>
   texts.filter((text): text is string => Boolean(text));

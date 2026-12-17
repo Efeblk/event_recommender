@@ -63,7 +63,7 @@ export const GEMINI_EVENT_LABEL_SCHEMA = {
           cs: {
             type: 'number',
             description:
-              '0..1 probability a child under 12 can appropriately attend with a parent (0 for 18+/nightclub/bar/adult themes; 0.9-1.0 for children/family).',
+              '0..1 probability a child under 12 can appropriately attend with a parent (0 for 18+/nightclub/bar/adult themes; <=0.5 for ordinary general/adult plays or concerts without explicit child/family evidence; 0.85-1.0 ONLY for explicit children/family events).',
           },
           min: {
             type: 'integer',

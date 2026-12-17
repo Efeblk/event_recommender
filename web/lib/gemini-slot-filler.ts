@@ -136,6 +136,7 @@ const PERIODS = {
 } as const;
 
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEKDAYS_TR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] as const;
 const WEEKDAYS_FULL = [
   'Sunday',
   'Monday',
@@ -470,7 +471,7 @@ const SYSTEM_INSTRUCTION = [
   '- Experiences: outdoors (açık hava/open-air), seated (oturmalı/koltuklu — not casual "oturup keyif yapalım"), wheelchair_accessible (tekerlekli sandalye/step-free) can be role="hard" when required; quiet, family_friendly, uncrowded, romantic, beginner_friendly are always role="prefer".',
   '- excludeContent: profanity (küfür/swearing), sexual_content (cinsel içerik/nudity).',
   '- Companions: "children" when attending with children, requesting a kids event, or asking for an event that accepts children (do NOT add "children" when excluding kids events). "family" ONLY when family is named ("ailece", "ailemle", "family-friendly") — kids alone or "yetişkinlere uygun" / "for adults" are NOT "family".',
-  '- attendeeAges: ONLY exact ages of specific people attending (e.g. "6 yaşındaki çocuğum", "8 ve 13 yaşındaki", "kardeşim 16 yaşında"). NEVER include venue age rules or thresholds ("+18", "under 21 allowed", "12 yaşından küçük çocuklar kabul ediliyor mu?").',
+  '- attendeeAges: ONLY exact ages of specific people attending (e.g. "4 yaşındaki oğlum" -> [4], "6 ve 9 yaşında" -> [6, 9], "kardeşim 16 yaşında" -> [16]). NEVER omit a stated attendee age, and NEVER include venue age rules or thresholds ("+18", "under 21 allowed", "12 yaşından küçük çocuklar kabul ediliyor mu?").',
   '- partySize: stated number of people or tickets ("tek başıma"/"solo" = 1, "2 kişiyiz" = 2, "3 tickets" = 3). Do not guess partySize from companions unless a number or solo phrase is stated.',
   '- Budget: free ("ücretsiz"/"free"), lte (<=: "en fazla"/"aşmadan"/"geçmesin"/"at most"/"up to"/"not over"/"no more than"/"max" — always optional=false unless stated as optional), lt (<: "altı"/"altında"/"under"/"below"/"less than"), gte/gt, between, approx ("civarı"/"yaklaşık"/"around"/"~" — NEVER convert to lte!), cheap_no_amount ("ucuz"/"uygun fiyatlı"/"not too pricey" with no number — NEVER invent an amount!).',
 ].join('\n');
@@ -520,7 +521,8 @@ export function buildCalendarAnchor(referenceDate: string): string {
     const cells: string[] = [];
     for (let i = 0; i < 7; i++) {
       const d = addDaysDate(today, week * 7 + i);
-      cells.push(`${iso(d)} ${WEEKDAYS_EN[d.getUTCDay()]}`);
+      const w = d.getUTCDay();
+      cells.push(`${iso(d)} ${WEEKDAYS_EN[w]}/${WEEKDAYS_TR[w]}`);
     }
     rows.push(cells.join(' | '));
   }

@@ -61,6 +61,7 @@ export const TOPIC_TERMS: Record<string, string[]> = {
   coffee: ['kahve', 'coffee'],
   design: ['tasarim', 'design'],
   opera: ['opera'],
+  ballet: ['bale', 'ballet'],
   musical: ['muzikal', 'muzikali', 'musical', 'musicals'],
   improv: ['dogaclama', 'improv', 'improvisation'],
   magic: ['sihirbazlik', 'illuzyon', 'magic'],

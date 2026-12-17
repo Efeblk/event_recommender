@@ -149,6 +149,8 @@ async function main() {
     opts.maxMinutes,
     "--discovery-pages",
     opts.discoveryPages,
+    "--raw-max-bytes",
+    "3221225472",
     "--coverage",
     coveragePath,
     "--output",
