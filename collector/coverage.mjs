@@ -224,9 +224,13 @@ function recoverableCoverageEntries(snapshot, state, validate, now) {
 }
 
 export function verifyCompletePage(events, validate, source, url) {
-  const accepted = [], quarantined = [];
+  const accepted = [], quarantined = [], seenIds = new Set();
   for (const event of events) {
-    const errors = validate(event);
+    const errors = [...validate(event)];
+    if (typeof event?.id === 'string' && event.id.length) {
+      if (seenIds.has(event.id)) errors.push('duplicate_event_id');
+      else seenIds.add(event.id);
+    }
     if (errors.length) quarantined.push({ source, url, id: event?.id, errors });
     else accepted.push(event);
   }

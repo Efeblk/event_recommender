@@ -181,6 +181,10 @@ test('one invalid session quarantines the whole page without changing its valid 
   assert.equal(page.complete, false);
   assert.deepEqual(page.accepted, [{ id: 'valid' }]);
   assert.equal(page.quarantined.length, 1);
+  const dupPage = verifyCompletePage([{ id: 'same' }, { id: 'same' }], () => [], 'a', url);
+  assert.equal(dupPage.complete, false);
+  assert.equal(dupPage.quarantined.length, 1);
+  assert.deepEqual(dupPage.quarantined[0].errors, ['duplicate_event_id']);
   recordCoverageAttempt(state, url, { success: false, failure: 'page_contains_quarantined_sessions' }, '2026-09-29T00:00:00.000Z');
   assert.deepEqual(state.entries[0].events, [prior]);
 });
