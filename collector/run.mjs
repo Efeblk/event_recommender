@@ -211,7 +211,7 @@ async function get(url, options = {}, isRobots = false) {
       ({ receipt, body, bodyError } = await retainProviderResponse(response,
         { url: currentUrl, method: fetchOptions.method ?? 'GET', fetchedAt: new Date().toISOString(),
           collectorRevision: process.env.BIPLAN_COLLECTOR_REVISION ?? process.env.GITHUB_SHA ?? 'local-uncommitted' },
-        rawStore, isRobots ? 256000 : 4000000));
+        rawStore, isRobots ? 256000 : currentUrl.endsWith('/sitemap.xml') ? 16000000 : 4000000));
     } catch (error) {
       if (error?.message !== "raw_storage_admission_exceeded") throw error;
       budgetStop ??= "raw_storage_budget";
