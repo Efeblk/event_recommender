@@ -465,3 +465,76 @@ void test('slotsToPlan drops hard family companion when only adult attendee ages
   assert.equal(withChild.status, 'accepted');
   assert.match(JSON.stringify(withChild.plan.hard), /"value":"family"/u);
 });
+
+void test('slotsToPlan removes excluded dates from range and alternative date windows', () => {
+  const trimStart = slotsToPlan(
+    {
+      outcome: 'search',
+      date: {
+        kind: 'range',
+        from: '2026-12-21',
+        to: '2026-12-27',
+        excludeDates: ['2026-12-21'],
+      },
+    },
+    '2026-12-18',
+  );
+  assert.equal(trimStart.status, 'accepted');
+  assert.deepEqual(trimStart.plan.hard, {
+    type: 'all',
+    children: [
+      {
+        type: 'atom',
+        atom: { kind: 'date', from: '2026-12-22', to: '2026-12-27' },
+      },
+    ],
+  });
+
+  const splitMiddle = slotsToPlan(
+    {
+      outcome: 'search',
+      date: {
+        kind: 'range',
+        from: '2026-12-21',
+        to: '2026-12-27',
+        excludeDates: ['2026-12-23'],
+      },
+    },
+    '2026-12-18',
+  );
+  assert.equal(splitMiddle.status, 'accepted');
+  assert.deepEqual(splitMiddle.plan.hard, {
+    type: 'all',
+    children: [
+      {
+        type: 'any',
+        children: [
+          {
+            type: 'atom',
+            atom: { kind: 'date', from: '2026-12-21', to: '2026-12-22' },
+          },
+          {
+            type: 'atom',
+            atom: { kind: 'date', from: '2026-12-24', to: '2026-12-27' },
+          },
+        ],
+      },
+    ],
+  });
+
+  const filteredAlts = slotsToPlan(
+    {
+      outcome: 'search',
+      date: {
+        kind: 'alternatives',
+        dates: ['2026-12-21', '2026-12-22', '2026-12-23'],
+        excludeDates: ['2026-12-21'],
+      },
+    },
+    '2026-12-18',
+  );
+  assert.equal(filteredAlts.status, 'accepted');
+  assert.doesNotMatch(JSON.stringify(filteredAlts.plan.hard), /2026-12-21/u);
+  assert.match(JSON.stringify(filteredAlts.plan.hard), /2026-12-22/u);
+  assert.match(JSON.stringify(filteredAlts.plan.hard), /2026-12-23/u);
+});
