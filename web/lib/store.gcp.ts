@@ -778,10 +778,8 @@ export function createGcpStore(options: {
           return previous.pointer;
         }
         const sources = await control.list<SourceHead>(`${base}/sources`);
-        attempt.sourcesTotal = sources.length;
-        await enter('source_reads');
-        if (sources.length > MAX_CHECKPOINT_EVENTS)
-          throw new Error('Checkpoint source limit exceeded');
+        const reportFinishedMs = Date.parse(report.finishedAt);
+        const freshnessCutoffMs = reportFinishedMs - 72 * 3600000;
         for (const { data: source } of sources) {
           const checkedAt = Date.parse(source.checkedAt);
           if (
@@ -797,6 +795,16 @@ export function createGcpStore(options: {
           if (source.checkedAt > report.finishedAt)
             throw new Error('Staged source is newer than collection report');
         }
+        // Skip source heads older than the 72-hour freshness window before reading
+        // GCS blobs so retired, unrefreshed, or paused providers do not bloat the
+        // checkpoint past MAX_CHECKPOINT_EVENTS or falsely trigger major_catalog_drop.
+        const activeSources = sources.filter(
+          ({ data: source }) => Date.parse(source.checkedAt) >= freshnessCutoffMs,
+        );
+        attempt.sourcesTotal = activeSources.length;
+        await enter('source_reads');
+        if (activeSources.length > MAX_CHECKPOINT_EVENTS)
+          throw new Error('Checkpoint source limit exceeded');
         const selected = new Map<
           string,
           { event: EventRecord; checkpointBytes: number }
@@ -804,14 +812,14 @@ export function createGcpStore(options: {
         let approximateBytes = 2;
         for (
           let offset = 0;
-          offset < sources.length;
+          offset < activeSources.length;
           offset += SOURCE_READ_CONCURRENCY
         ) {
           guard();
           // A bounded group avoids one network round trip per source in sequence
           // while keeping page bodies within a predictable memory envelope.
           const group = await Promise.all(
-            sources
+            activeSources
               .slice(offset, offset + SOURCE_READ_CONCURRENCY)
               .map(async ({ data: source }) => ({
                 source,
@@ -842,6 +850,15 @@ export function createGcpStore(options: {
               if (event.url !== source.url || pageIds.has(event.id))
                 throw new Error('Conflicting source event identity');
               pageIds.add(event.id);
+              const eventCheckedMs = Date.parse(event.checkedAt);
+              const eventStartsMs = Date.parse(event.startsAt);
+              if (
+                !Number.isFinite(eventCheckedMs) ||
+                eventCheckedMs < freshnessCutoffMs ||
+                !Number.isFinite(eventStartsMs) ||
+                eventStartsMs < reportFinishedMs
+              )
+                continue;
               const checkpointBytes = bytes(JSON.stringify(checkpointEvent(event))) + 1;
               const prior = selected.get(event.id);
               if (prior) {

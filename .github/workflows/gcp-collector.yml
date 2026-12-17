@@ -189,7 +189,12 @@ jobs:
 
       - name: Collect public listings including later pages
         # Reserve time in the 90-minute job for durable publication and indexing.
-        run: npm run collect --prefix collector -- --max-details 2000 --max-http 6000 --max-minutes 40 --discovery-pages 20 --raw-max-bytes 3221225472 --snapshot state/events.json
+        # Datacenter IPs receive HTTP 403 from Bubilet Cloudflare (since 2026-10-31);
+        # Bubilet is collected from home via collector/collect-local-bubilet.mjs or
+        # re-enabled via GCP_STAGING_COLLECTION_SOURCES if datacenter access returns.
+        env:
+          COLLECTION_SOURCES: ${{ vars.GCP_STAGING_COLLECTION_SOURCES || 'biletinial,biletix' }}
+        run: npm run collect --prefix collector -- --sources "$COLLECTION_SOURCES" --max-details 2000 --max-http 6000 --max-minutes 40 --discovery-pages 20 --raw-max-bytes 3221225472 --snapshot state/events.json
 
       - name: Save durable coverage backlog
         if: always()

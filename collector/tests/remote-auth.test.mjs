@@ -80,6 +80,8 @@ void test("the GCP collector schedule is opt-in and uses a dedicated identity", 
   assert.match(workflow, /environment: gcp-staging-collector/);
   assert.match(workflow, /cancel-in-progress: false/);
   assert.match(workflow, /--max-details 2000 --max-http 6000 --max-minutes 40 --discovery-pages 20/);
+  assert.match(workflow, /GCP_STAGING_COLLECTION_SOURCES \|\| 'biletinial,biletix'/);
+  assert.match(workflow, /--sources "\$COLLECTION_SOURCES"/);
   assert.match(
     workflow,
     /actions\/cache\/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\.3\.0/,
