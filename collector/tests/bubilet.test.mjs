@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { load } from "cheerio";
 import {
+  BUBILET_SITEMAP_URL,
   bubiletDetailInventory,
+  bubiletSitemapProductions,
   bubiletTaxonomy,
   discoverBubiletCity,
   verifiedBubiletDetailInventory,
@@ -155,5 +157,33 @@ test("calendar UI inventory is complete only when the public refresh API confirm
       JSON.stringify({ sessions: [{ sessionId: 999, cityId: 34 }] }),
     ),
     /bubilet_session_inventory_mismatch/,
+  );
+});
+
+test("city discovery falls back to public sitemap.xml when tag API returns HTTP 403", async () => {
+  const calls = [];
+  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <urlset>
+      <url><loc>https://www.bubilet.com.tr/istanbul/etkinlik/caz-gecesi</loc></url>
+      <url><loc>https://www.bubilet.com.tr/istanbul/etkinlik/caz-gecesi</loc></url>
+      <url><loc>https://www.bubilet.com.tr/ankara/etkinlik/dis-sehir</loc></url>
+      <url><loc>https://www.bubilet.com.tr/istanbul/etkinlik/tiyatro-oyunu</loc></url>
+    </urlset>`;
+  assert.deepEqual(
+    bubiletSitemapProductions(sitemapXml).map((item) => item.slug),
+    ["caz-gecesi", "tiyatro-oyunu"],
+  );
+  const result = await discoverBubiletCity(flight(fixture), async (url) => {
+    calls.push(url);
+    if (url === BUBILET_SITEMAP_URL) return sitemapXml;
+    throw new Error("http_403");
+  });
+  // Stops after the first 403 tag call and reads sitemap.xml once.
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1], BUBILET_SITEMAP_URL);
+  assert.equal(result.completion, "exhausted");
+  assert.deepEqual(
+    result.productions.map((item) => item.slug),
+    ["caz-gecesi", "tiyatro-oyunu"],
   );
 });
