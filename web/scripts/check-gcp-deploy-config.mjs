@@ -100,6 +100,7 @@ assert.ok(deploy.indexOf('actions/checkout@11d5960a326750d5838078e36cf38b85af677
 assert.ok(deploy.indexOf('guard-gcp-snapshot-deploy.mjs') < deploy.indexOf('docker push "$REMOTE_TAG"'));
 assert.doesNotMatch(deploy, /docker build/);
 assert.match(deploy, /@sha256:\[0-9a-f\]\{64\}/);
+assert.match(deploy, /"\$IMAGE_REF" == "\$\{REMOTE_REPO\}@sha256:"\*/);
 assert.match(deploy, /--no-allow-unauthenticated/);
 assert.match(deploy, /--no-traffic --quiet/);
 const revisionVerification = deploy.indexOf('name: Resolve and verify deployed revision');

@@ -222,12 +222,13 @@ jobs:
         run: |
           set -euo pipefail
           LOCAL_IMAGE="biplan-gcp-candidate:$EXPECTED_SHA"
-          REMOTE_TAG="$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/$GCP_ARTIFACT_REGISTRY_REPOSITORY/$GCP_CLOUD_RUN_SERVICE:$EXPECTED_SHA"
+          REMOTE_REPO="$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/$GCP_ARTIFACT_REGISTRY_REPOSITORY/$GCP_CLOUD_RUN_SERVICE"
+          REMOTE_TAG="$REMOTE_REPO:$EXPECTED_SHA"
           gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
           docker tag "$LOCAL_IMAGE" "$REMOTE_TAG"
           docker push "$REMOTE_TAG"
-          IMAGE_REF="$(docker inspect --format='{{index .RepoDigests 0}}' "$REMOTE_TAG")"
-          [[ "$IMAGE_REF" =~ @sha256:[0-9a-f]{64}$ ]]
+          IMAGE_REF="$(docker inspect --format='{{range .RepoDigests}}{{println .}}{{end}}' "$REMOTE_TAG" | grep -F -- "${REMOTE_REPO}@sha256:" | head -n 1)"
+          [[ "$IMAGE_REF" =~ ^[^@]+@sha256:[0-9a-f]{64}$ && "$IMAGE_REF" == "${REMOTE_REPO}@sha256:"* ]]
           echo "ref=$IMAGE_REF" >> "$GITHUB_OUTPUT"
       - name: Deploy private staging revision
         env:
