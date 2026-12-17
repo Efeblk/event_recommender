@@ -22,8 +22,9 @@ void test('buildCalendarAnchor states Sunday weekend as today only', () => {
 void test('buildCalendarAnchor lists 21 days from Monday', () => {
   const anchor = buildCalendarAnchor('2026-10-26');
   assert.match(anchor, /Tomorrow: 2026-10-27 \(Tuesday\)/u);
-  assert.match(anchor, /2026-10-31 Sat/u);
-  assert.match(anchor, /2026-11-08 Sun/u);
+  assert.match(anchor, /2026-10-30 Fri\/Cum/u);
+  assert.match(anchor, /2026-10-31 Sat\/Cmt/u);
+  assert.match(anchor, /2026-11-08 Sun\/Paz/u);
   assert.match(anchor, /Max bookable date \(\+119d\): 2027-02-22/u);
 });
 

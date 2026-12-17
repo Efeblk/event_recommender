@@ -127,6 +127,7 @@ await test('children companions need a child-suitable labeled event', () => {
   assert.equal(status(labels({ audience: 'children' })), 'supported');
   assert.equal(status(labels({ minAge: 6 })), 'supported');
   assert.equal(status(labels({ childSuitable: 0.8 })), 'supported');
+  assert.equal(status(labels({ audience: 'general', childSuitable: 0.7 })), 'unknown');
   assert.equal(status(labels({ audience: 'adult_only' })), 'contradicted');
   assert.equal(status(labels({ minAge: 18 })), 'contradicted');
   assert.equal(status(labels({ childSuitable: 0.1 })), 'contradicted');
