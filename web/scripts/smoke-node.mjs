@@ -72,6 +72,8 @@ try {
   assert.deepEqual(await (await fetch(`${origin}/api/site`)).json(), {
     donationUrl: null,
     requestLog: false,
+    inviteRequired: false,
+    inviteAuthorized: true,
     intentVersion: 1,
   });
   assert.equal(
