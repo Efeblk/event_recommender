@@ -336,6 +336,13 @@ checks still pass, and the per-request cost does not increase without approval.
 - Corroborate the Canbay / Canbay & Wolker and Ada Bar identity pairs in
   `web/work/comprehensive-review/golden-labels-agent-verified.json`.
   The frozen sources do not prove a merge.
+- Improve cross-provider session deduplication for same-venue plays with minor
+  title suffixes (for example `Boşanma Teklifi Oyunu` vs `Boşanma Teklifi` and
+  `Baba` vs `Baba - Haluk Bilginer` seen in `l13`).
+- Request an IP allow list or API access from Bubilet so scheduled CI can
+  collect all three providers without a home runner.
+- Prevent `opera` venue-name tokens (such as `Süreyya Operası`) from matching
+  non-opera theatre plays in topic filters (`l50`).
 
 ## Status log
 
@@ -1300,3 +1307,55 @@ checks still pass, and the per-request cost does not increase without approval.
   pruning in `web/lib/store.gcp.ts`, defaulted `gcp-collector.yml` to
   `GCP_STAGING_COLLECTION_SOURCES || 'biletinial,biletix'`, and added
   `collector/collect-local-bubilet.mjs`.
+- 2026-12-18: Completed staging stabilization, 3-provider catalog refresh, full
+  indexing and labeling, Phase 3 invite-link gate, and the Phase 1R 60-request
+  live test. Merged PRs:
+  [PR 110](https://github.com/Efeblk/event_recommender/pull/110) (`fd5ee97`),
+  [PR 111](https://github.com/Efeblk/event_recommender/pull/111) (`41f1c71`),
+  [PR 112](https://github.com/Efeblk/event_recommender/pull/112) (`d01bac8`,
+  optional Phase 3 invite-link gate in `web/lib/invite-access.ts` and
+  `/api/invite`, `--provenance=false` Docker build),
+  [PR 113](https://github.com/Efeblk/event_recommender/pull/113) (`407bbfc`,
+  Bubilet `sitemap.xml` discovery fallback and `web/fixtures/live-1r.json`),
+  [PR 114](https://github.com/Efeblk/event_recommender/pull/114) (`a6e66ae`,
+  `CHILD_SUITABLE=0.80`, `ballet` lexicon, bilingual calendar anchor,
+  `RANK_PROVIDER=gemini`),
+  [PR 115](https://github.com/Efeblk/event_recommender/pull/115) (`eef38c7`,
+  duplicate `event.id` quarantine in `verifyCompletePage`),
+  [PR 116](https://github.com/Efeblk/event_recommender/pull/116) (`4440b2b`,
+  adult-only family companion guard),
+  [PR 117](https://github.com/Efeblk/event_recommender/pull/117) (`5d618d2`,
+  duplicate `event.id` rejection in `recoverableCoverageEntries`), and
+  [PR 118](https://github.com/Efeblk/event_recommender/pull/118) (`cdba70d`,
+  `date.excludeDates` support and weekday range guidance).
+  Cancelled stale deploy
+  [47365411693](https://github.com/Efeblk/event_recommender/actions/runs/47365411693)
+  and re-enabled `Collect GCP staging event data`.
+  Staging deploy
+  [50181729741](https://github.com/Efeblk/event_recommender/actions/runs/50181729741)
+  (`cdba70d`) passed; `/api/health` returns 200 for IAM callers (`aiEnabled:
+  true`) and 403 for anonymous callers (private).
+  Local home Bubilet run collected 1,006/1,006 pages (2,419 events, 0 failures)
+  and published to staging. CI collection
+  [50166239847](https://github.com/Efeblk/event_recommender/actions/runs/50166239847)
+  (`5d618d2`) and monitor check
+  [50166191209](https://github.com/Efeblk/event_recommender/actions/runs/50166191209)
+  passed green. Staging now serves 4,639 eligible events (5,824 checkpoint
+  events: Biletinial 2,992, Bubilet 2,419, Biletix 413; `missingSources: []`,
+  `/api/ready` HTTP 200), 2,290/2,290 (100%) Voyage vectors (free plan, $0),
+  and 2,290/2,290 (100%) Gemini R4 labels (`0` invalid, `pending: 0`).
+  Phase 1R 60-request live test passed (`accepted: true`) against live private
+  staging. Evidence preserved in `web/work/live-test/2026-12-17-final/` (plus
+  earlier pre-fix runs in `2026-12-17-pre-pr114/`, `2026-12-17-a6e66ae/`,
+  `2026-12-17-a6e66ae-pre-pr116/`, `2026-12-17-4440b2b/`, and
+  `2026-12-17-pre-pr118/`): 60/60 sent and reviewed against source fields and
+  live catalog snapshot; 49 `GOOD`, 8 `PARTIAL`, 3 `BAD` (2 `retrieval`, 1
+  `catalog-gap`, **0** `parsing`, **0** `missing-data`); 188/201 cards `ok`, 6
+  `unclear`, 7 `violates`; overall latency p50 4.46 s / p95 12.56 s (warmed
+  100%-indexed `cdba70d` batch `l50`–`l60`: p50 2.74 s, max 4.20 s).
+  Total paid Gemini spend: ~$0.65 of the $1.50 approved cap (~$0.49 R4 labeling
+  + ~$0.16 live-test runs).
+  Remaining items before public go-live: (1) let the 7-day Phase 2 unattended
+  collection and 3-hourly monitor soak run from 2026-12-18 to 2026-12-25 (with
+  daily home Bubilet sync), and (2) get user approval to provision
+  `BETA_INVITE_CODE` and open staging to 5–10 Phase 3 beta testers.
